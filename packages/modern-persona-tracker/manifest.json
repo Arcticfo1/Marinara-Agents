@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 2,
+  "capabilityApi": {
+    "major": 1,
+    "minor": 14
+  },
+  "builtAgainst": {
+    "engineVersion": "2.5.3",
+    "engineCommit": "743be3a04298f1286cf2120dda72fd12ec5badc5"
+  },
+  "id": "modern-persona-tracker",
+  "name": "Modern Persona Tracker",
+  "version": "0.1.0",
+  "description": "Keeps your persona's outfit, physical condition, current activity and carried items, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
+  "engine": {
+    "min": "2.5.0",
+    "maxExclusive": "3.0.0"
+  },
+  "kind": [
+    "agent"
+  ],
+  "entrypoints": {
+    "agents": "agents.json",
+    "server": "server.mjs",
+    "client": "client.js"
+  },
+  "contributions": {
+    "slots": [
+      "tracker-panel"
+    ]
+  },
+  "files": [
+    {
+      "path": "agents.json",
+      "sha256": "1fb798dd7c73ca99f31727c2e73bfb23bc9b5b2b684ddd07ed99d21f34ddf650",
+      "bytes": 3676
+    },
+    {
+      "path": "server.mjs",
+      "sha256": "9e5b600965dc31e7d0cea6afe213bdd7940eec4e7e43f6073b08f68b534cf68a",
+      "bytes": 10272
+    },
+    {
+      "path": "core.mjs",
+      "sha256": "677a80cb841b5ef55b8fb19472eeb2dabb2d2f3c9e88ceeb0594ecd72b62003b",
+      "bytes": 8350
+    },
+    {
+      "path": "client.js",
+      "sha256": "e861ebb9e62a8c7e165826bbb6364ee28711ebc55ed65b04b06abefdcf368882",
+      "bytes": 16112
+    }
+  ],
+  "permissions": [
+    "agent-runtime",
+    "chat-read",
+    "prompt-context",
+    "routes",
+    "storage",
+    "ui"
+  ],
+  "restartRequired": true
+}

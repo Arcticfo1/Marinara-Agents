@@ -1,0 +1,86 @@
+// Run with: node --test tests/modern-persona-tracker.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  agentContext,
+  applyAgentUpdates,
+  currentAnchor,
+  normalizeRows,
+  promptBlock,
+  resolveRows,
+  writeRows,
+} from "../packages/modern-persona-tracker/core.mjs";
+
+const msg = (id, role, activeSwipeIndex = 0) => ({ id, role, activeSwipeIndex });
+
+test("a new swipe starts from the reply before it, not from the swipe it replaced", () => {
+  let messages = [msg("u1", "user"), msg("a1", "assistant")];
+  let doc = writeRows({}, currentAnchor(messages), applyAgentUpdates([], { outfit: "Coat; jeans" }).rows, messages);
+  messages = [...messages, msg("u2", "user"), msg("a2", "assistant", 0)];
+  const swipe0 = applyAgentUpdates(resolveRows(doc, messages).rows, { outfit: "Jeans. Removed: coat, on hall peg" });
+  doc = writeRows(doc, currentAnchor(messages), swipe0.rows, messages);
+  assert.equal(resolveRows(doc, messages).rows[0].value, "Jeans. Removed: coat, on hall peg");
+
+  messages = [...messages.slice(0, -1), msg("a2", "assistant", 1)];
+  assert.equal(resolveRows(doc, messages).rows[0].value, "Coat; jeans");
+  assert.equal(resolveRows(doc, messages).anchor, "a1:0");
+  messages = [...messages.slice(0, -1), msg("a2", "assistant", 0)];
+  assert.equal(resolveRows(doc, messages).rows[0].value, "Jeans. Removed: coat, on hall peg");
+});
+
+test("locked rows and author rows are never changed by the agent", () => {
+  const rows = normalizeRows([
+    { id: "outfit", value: "Navy suit", locked: true },
+    { id: "u-mood01", label: "Mood", value: "Guarded" },
+  ]);
+  const result = applyAgentUpdates(rows, { outfit: "Shirtsleeves", carrying: "Office keys", Mood: "Happy", "u-mood01": "x" });
+  assert.equal(result.rows.find((r) => r.id === "outfit").value, "Navy suit");
+  assert.equal(result.rows.find((r) => r.id === "u-mood01").value, "Guarded");
+  assert.equal(result.rows.find((r) => r.id === "carrying").value, "Office keys");
+  assert.equal(result.changed, 1);
+  assert.equal(result.skippedLocked, 1);
+});
+
+test("an empty result and 'Not established' create nothing", () => {
+  assert.equal(applyAgentUpdates([], {}).rows.length, 0);
+  assert.equal(applyAgentUpdates([], { activity: "Not established" }).rows.length, 0);
+});
+
+test("the prompt block skips empty and unknown rows and follows the wrap format", () => {
+  const rows = normalizeRows([
+    { id: "outfit", value: "White shirt; jeans" },
+    { id: "activity", value: "Not established" },
+    { id: "u-money1", label: "Money", value: "" },
+    { id: "u-mood01", label: "Mood", value: "Guarded" },
+  ]);
+  const xml = promptBlock(rows, { personaName: "Silvère", wrapFormat: "xml" });
+  assert.match(xml, /^<persona_state>/);
+  assert.match(xml, /Outfit: White shirt; jeans/);
+  assert.match(xml, /Mood: Guarded/);
+  assert.doesNotMatch(xml, /Doing right now|Money/);
+  assert.match(promptBlock(rows, { wrapFormat: "markdown" }), /^## Persona state/);
+  assert.equal(promptBlock(normalizeRows([{ id: "activity", value: "" }]), {}), null);
+});
+
+test("the agent context lists every agent row, locks and author rows", () => {
+  const context = agentContext(
+    normalizeRows([{ id: "outfit", value: "Coat", locked: true }, { id: "u-notes1", label: "Notes", value: "Allergic to cats" }]),
+    "Mara",
+  );
+  assert.deepEqual(context.rows, { outfit: "Coat", condition: "Not established", activity: "Not established", carrying: "Not established" });
+  assert.deepEqual(context.locked, ["outfit"]);
+  assert.deepEqual(context.authorRows, [{ label: "Notes", value: "Allergic to cats" }]);
+});
+
+test("row validation refuses bad ids, duplicates and oversize text, and fixes agent labels", () => {
+  assert.throws(() => normalizeRows([{ id: "Mood", label: "Mood", value: "" }]), /not valid/);
+  assert.throws(() => normalizeRows([{ id: "outfit" }, { id: "outfit" }]), /twice/);
+  assert.throws(() => normalizeRows([{ id: "u-abcd", label: "X", value: "y".repeat(601) }]), /longer/);
+  assert.equal(normalizeRows([{ id: "outfit", label: "Clothes", value: "" }])[0].label, "Outfit");
+});
+
+test("writes drop anchors of deleted messages but keep base", () => {
+  const messages = [msg("a1", "assistant")];
+  let doc = writeRows({ states: { base: { rows: [] }, "gone:0": { rows: [] } } }, "a1:0", [], messages);
+  assert.deepEqual(Object.keys(doc.states).sort(), ["a1:0", "base"]);
+});
