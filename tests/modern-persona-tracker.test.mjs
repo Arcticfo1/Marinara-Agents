@@ -95,3 +95,30 @@ test("the manifest declares both slots the tracker window needs", async () => {
   const client = await readFile(new URL("../packages/modern-persona-tracker/client.js", import.meta.url), "utf8");
   assert.match(client, /view === "toolbar"/);
 });
+
+test("the panel always lists the four tracker rows, author rows after them", async () => {
+  const { withAgentRows } = await import("../packages/modern-persona-tracker/core.mjs");
+  const rows = withAgentRows(normalizeRows([
+    { id: "u-mood01", label: "Mood", value: "Guarded" },
+    { id: "activity", value: "Reading" },
+  ]));
+  assert.deepEqual(rows.map((r) => r.id), ["outfit", "condition", "activity", "carrying", "u-mood01"]);
+  assert.equal(rows[0].value, "");
+  assert.equal(promptBlock(rows, { personaName: "Ava" }).includes("Outfit"), false);
+});
+
+test("'Not established' clears a known row instead of storing the words", () => {
+  const rows = normalizeRows([{ id: "activity", value: "At the desk" }]);
+  const result = applyAgentUpdates(rows, { activity: "Not established" });
+  assert.equal(result.rows[0].value, "");
+  assert.equal(result.changed, 1);
+});
+
+test("the agent prompt grounds the outfit in the persona card and keeps pocket items in Carrying", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const [agent] = JSON.parse(await readFile(new URL("../packages/modern-persona-tracker/agents.json", import.meta.url), "utf8"));
+  assert.match(agent.defaultPromptTemplate, /use the outfit or clothing that <user_persona> describes/);
+  assert.match(agent.defaultPromptTemplate, /Never put a phone, keys, wallet, bag/);
+  assert.doesNotMatch(agent.defaultPromptTemplate, /set identity, not the current outfit/);
+  assert.equal(agent.defaultSettings.contextSources.persona, true);
+});

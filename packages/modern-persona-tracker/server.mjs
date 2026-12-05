@@ -10,6 +10,7 @@ import {
   normalizeRows,
   promptBlock,
   resolveRows,
+  withAgentRows,
   writeRows,
 } from "./core.mjs";
 
@@ -131,7 +132,7 @@ function createRepository(runtime) {
     return {
       chatId,
       anchor,
-      rows: resolved.rows,
+      rows: withAgentRows(resolved.rows),
       inherited: resolved.anchor !== null && resolved.anchor !== anchor,
       persona: await personaName(chat.personaId),
     };

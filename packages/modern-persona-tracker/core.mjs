@@ -108,7 +108,8 @@ export function applyAgentUpdates(rows, updates) {
   for (const [key, raw] of Object.entries(updates)) {
     if (!AGENT_ROW_IDS.has(key)) continue; // A model's extra key is ignored, never stored.
     if (typeof raw !== "string") continue;
-    const value = raw.trim().slice(0, LIMITS.value);
+    let value = raw.trim().slice(0, LIMITS.value);
+    if (NOT_ESTABLISHED.test(value)) value = ""; // Stored empty; the panel shows "Not established" as a hint.
     const existing = next.find((row) => row.id === key);
     if (existing?.locked) {
       skippedLocked += 1;
@@ -118,7 +119,7 @@ export function applyAgentUpdates(rows, updates) {
       if (existing.value === value) continue;
       existing.value = value;
     } else {
-      if (!value || NOT_ESTABLISHED.test(value)) continue; // Don't create a row just to say nothing is known.
+      if (!value) continue; // Don't create a row just to say nothing is known.
       if (next.length >= LIMITS.rows) continue;
       next.push({ id: key, label: AGENT_LABELS.get(key), value, owner: "agent", locked: false });
     }
@@ -127,6 +128,19 @@ export function applyAgentUpdates(rows, updates) {
   // Keep agent rows in their canonical order ahead of the author's rows, as the panel shows them.
   next.sort((left, right) => rowOrder(left) - rowOrder(right));
   return { rows: next, changed, skippedLocked };
+}
+
+/** The rows as the panel shows them: all four tracker rows, empty where nothing is known, then the author's. */
+export function withAgentRows(rows) {
+  const present = new Set(rows.map((row) => row.id));
+  const missing = AGENT_ROWS.filter(({ id }) => !present.has(id)).map(({ id, label }) => ({
+    id,
+    label,
+    value: "",
+    owner: "agent",
+    locked: false,
+  }));
+  return [...rows, ...missing].sort((left, right) => rowOrder(left) - rowOrder(right));
 }
 
 function rowOrder(row) {

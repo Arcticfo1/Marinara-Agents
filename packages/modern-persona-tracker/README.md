@@ -19,7 +19,9 @@ It needs no other tracker. Its rows go into the prompt on their own.
 
 - **Lock** a row to stop the tracker from changing it. A cleared tracker row comes back when the story gives evidence for it, unless it's locked.
 - Each reply and each swipe keeps its own rows. Swiping to a different reply shows the rows that were saved with it. Your edits apply to the newest reply.
-- Rows that say "Not established" or are empty aren't sent to the model.
+- The four tracker rows always show, even when empty. An empty row isn't sent to the model.
+- The chat decides the outfit. Until the chat shows what your persona is wearing, the tracker uses the outfit described in your persona card (Appearance or Description). If the card lists several outfits, it uses the one the scene points to, or leaves Outfit empty. It doesn't invent clothes. Put the outfit in the card, or type it into the row, if you want a starting point.
+- Phones, keys, wallets and bags go in **Carrying**, not **Outfit**.
 - The tracker never records your persona's thoughts, mood or decisions. Keep a **Mood** row yourself if you want one.
 
 ## Using another device
