@@ -10,7 +10,7 @@
   },
   "id": "modern-persona-tracker",
   "name": "Modern Persona Tracker",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Keeps your persona's outfit, physical condition, current activity and carried items, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
   "engine": {
     "min": "2.5.0",
@@ -26,6 +26,7 @@
   },
   "contributions": {
     "slots": [
+      "roleplay-tracker",
       "tracker-panel"
     ]
   },
@@ -47,8 +48,8 @@
     },
     {
       "path": "client.js",
-      "sha256": "e861ebb9e62a8c7e165826bbb6364ee28711ebc55ed65b04b06abefdcf368882",
-      "bytes": 16112
+      "sha256": "b3f780543650f40979e3147530ff1b462a0bc4dd5aa7611641457f44ff26b32e",
+      "bytes": 21728
     }
   ],
   "permissions": [

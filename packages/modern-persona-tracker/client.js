@@ -15,7 +15,11 @@
     unlocked: icon('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>'),
     remove: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
     add: icon('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+    hanger: icon('<path d="M12 4.5a2 2 0 1 1 2 2c-.9 0-2 .55-2 1.6"/><path d="M12 8.1 3.4 14.3c-1 .7-.5 2.2.7 2.2h15.8c1.2 0 1.7-1.5.7-2.2L12 8.1Z"/><path d="M7.5 19.5h9"/>'),
   };
+  const SECTION_TITLE = "Modern Persona Tracker";
+  const escapeHtml = (value) =>
+    String(value).replace(/[&<>"']/gu, (character) => `&#${character.charCodeAt(0)};`);
 
   function storedAdminSecret() {
     try {
@@ -102,6 +106,7 @@
       this._dirty = false;
       this._token = 0;
       this._timer = null;
+      this._dialog = null;
       this.onCapabilityProps = () => this.syncProps();
       this.onVisibility = () => this.schedulePoll();
     }
@@ -126,6 +131,7 @@
       document.removeEventListener("visibilitychange", this.onVisibility);
       this._token += 1;
       clearTimeout(this._timer);
+      this.closeDialog(false);
     }
 
     attributeChangedCallback() {
@@ -141,15 +147,20 @@
         this._dirty = false;
         this._status = chatId ? "loading" : "idle";
         this.render();
-        if (chatId) void this.load();
+        if (chatId && this.isTrackerView()) void this.load();
       } else {
         this.render();
+        if (chatId && this.isTrackerView() && this._status === "loading") void this.load();
       }
+    }
+
+    isTrackerView() {
+      return this.getAttribute("view") === "tracker";
     }
 
     schedulePoll() {
       clearTimeout(this._timer);
-      if (!this.isConnected || !this._chatId || document.hidden) return;
+      if (!this.isConnected || !this._chatId || !this.isTrackerView() || document.hidden) return;
       this._timer = setTimeout(() => void this.load({ quiet: true }), POLL_MS);
     }
 
@@ -222,6 +233,13 @@
     }
 
     render() {
+      const view = this.getAttribute("view");
+      if (view === "toolbar") {
+        this.renderToolbar();
+        return;
+      }
+      this.closeDialog(false);
+      this.replaceChildren();
       const root = this.shadowRoot;
       root.innerHTML = "";
       const style = document.createElement("style");
@@ -230,8 +248,7 @@
       body.className = "body";
       root.append(style, body);
 
-      if (this.getAttribute("view") !== "tracker") return;
-      if (!this._chatId) return;
+      if (view !== "tracker" || !this._chatId) return;
       if (this._status === "loading") {
         body.append(this.note("Loading…"));
         return;
@@ -368,6 +385,85 @@
 
       wrap.append(value, lock, remove);
       return wrap;
+    }
+
+    // The `roleplay-tracker` slot: a small control in the chat's tracker bar, also used as this section's icon in
+    // the tracker window. Marinara only draws a package's tracker-window section when the package has this slot.
+    renderToolbar() {
+      const hostClass = typeof this._props?.toolbarButtonClass === "string" ? this._props.toolbarButtonClass.trim() : "";
+      if (this._props?.mobileCompact) {
+        // On phones there is no tracker window, so the button opens the rows in a dialog.
+        if (!this.querySelector("[data-persona-launcher]")) {
+          this.shadowRoot.innerHTML = `<style>
+            :host { display: contents; }
+            dialog { box-sizing: border-box; width: min(32rem, calc(100vw - 1rem)); max-height: calc(100dvh - 1rem); margin: auto auto 0.5rem;
+              padding: 0; border: 1px solid var(--border, #52525b); border-radius: 1rem; background: var(--card, #27272a);
+              color: var(--foreground, #f5f5f5); font: inherit; }
+            dialog::backdrop { background: rgb(15 12 24 / 65%); }
+            .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.5rem 0.5rem 1rem;
+              border-bottom: 1px solid var(--border, #52525b); }
+            h2 { margin: 0; font-size: 1rem; }
+            .dialog-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 0.5rem; background: transparent; color: inherit; font: inherit; font-size: 1.25rem; }
+            .dialog-close:focus-visible { outline: 2px solid var(--primary, #a78bfa); }
+            .dialog-body { max-height: calc(100dvh - 6rem); overflow: auto; overscroll-behavior: contain; }
+          </style><slot></slot>`;
+          this.innerHTML = `<button type="button" class="${escapeHtml(hostClass)}" data-persona-launcher aria-label="Open ${SECTION_TITLE}" aria-haspopup="dialog" aria-expanded="false" style="min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center">${ICONS.hanger}</button>`;
+          this.querySelector("[data-persona-launcher]").addEventListener("click", () => this.openDialog());
+        }
+        const child = this._dialog?.querySelector(TAG_NAME);
+        if (child) child.capabilityProps = this._props;
+        return;
+      }
+      this.closeDialog(false);
+      if (hostClass) {
+        // Host classes only style light DOM, so the tile is slotted. Presses pass through to the host, which opens
+        // the section in the tracker window, as a built-in tracker's icon does.
+        this.shadowRoot.innerHTML = "<style>:host { display: contents; }</style><slot></slot>";
+        this.innerHTML = `<span class="${escapeHtml(hostClass)}" role="img" aria-label="${SECTION_TITLE}" title="${SECTION_TITLE}" style="pointer-events:none">${ICONS.hanger}</span>`;
+        return;
+      }
+      this.replaceChildren();
+      this.shadowRoot.innerHTML = `<style>:host { display: contents; } span { display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; min-height: 1.5rem; opacity: 0.75; }</style><span role="img" aria-label="${SECTION_TITLE}">${ICONS.hanger}</span>`;
+    }
+
+    openDialog() {
+      if (this._dialog || !this.isConnected) return;
+      const dialog = document.createElement("dialog");
+      if (typeof dialog.showModal !== "function") return;
+      dialog.setAttribute("aria-labelledby", "persona-dialog-title");
+      dialog.innerHTML = `<div class="dialog-header"><h2 id="persona-dialog-title">${SECTION_TITLE}</h2><button type="button" class="dialog-close" aria-label="Close" autofocus>×</button></div><div class="dialog-body"></div>`;
+      dialog.querySelector(".dialog-close").addEventListener("click", () => this.closeDialog());
+      dialog.addEventListener("close", () => {
+        if (this._dialog === dialog) this.closeDialog();
+      });
+      this.shadowRoot.append(dialog);
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.remove();
+        return;
+      }
+      this._dialog = dialog;
+      const tracker = document.createElement(TAG_NAME);
+      tracker.setAttribute("view", "tracker");
+      tracker.capabilityProps = this._props;
+      dialog.querySelector(".dialog-body").append(tracker);
+      this.querySelector("[data-persona-launcher]")?.setAttribute("aria-expanded", "true");
+    }
+
+    closeDialog(restoreFocus = true) {
+      const dialog = this._dialog;
+      if (!dialog) return;
+      this._dialog = null;
+      try {
+        if (dialog.open) dialog.close();
+      } catch {
+        // Removing it below still disconnects the rows view and its polling.
+      }
+      dialog.remove();
+      const launcher = this.querySelector("[data-persona-launcher]");
+      launcher?.setAttribute("aria-expanded", "false");
+      if (restoreFocus && this.isConnected) launcher?.focus();
     }
 
     note(text) {

@@ -84,3 +84,14 @@ test("writes drop anchors of deleted messages but keep base", () => {
   let doc = writeRows({ states: { base: { rows: [] }, "gone:0": { rows: [] } } }, "a1:0", [], messages);
   assert.deepEqual(Object.keys(doc.states).sort(), ["a1:0", "base"]);
 });
+
+test("the manifest declares both slots the tracker window needs", async () => {
+  // Marinara 2.5.3 only draws a package's tracker-window section when it also declares `roleplay-tracker`
+  // (selectRoleplayTrackerPackages in RoleplayHUD.tsx). Without it the section never appears.
+  const { readFile } = await import("node:fs/promises");
+  const manifest = JSON.parse(await readFile(new URL("../packages/modern-persona-tracker/manifest.json", import.meta.url), "utf8"));
+  assert.ok(manifest.contributions.slots.includes("roleplay-tracker"));
+  assert.ok(manifest.contributions.slots.includes("tracker-panel"));
+  const client = await readFile(new URL("../packages/modern-persona-tracker/client.js", import.meta.url), "utf8");
+  assert.match(client, /view === "toolbar"/);
+});
