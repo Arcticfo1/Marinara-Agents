@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schemas/package-localization.schema.json",
+  "_meta": {
+    "locale": "en",
+    "direction": "ltr"
+  },
+  "package": {
+    "name": "Modern Calendar",
+    "description": "One calendar for your persona and the characters: the story date, plans, appointments and weekly routines, shared by the chats of a story. Reminds the model of what's coming up. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode."
+  },
+  "agents": {
+    "modern-calendar": {
+      "name": "Modern Calendar",
+      "description": "Keeps the story date, plans, appointments and weekly routines of your persona and the characters, and reminds the model of what's coming up."
+    }
+  }
+}

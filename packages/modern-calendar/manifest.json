@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 2,
+  "capabilityApi": {
+    "major": 1,
+    "minor": 14
+  },
+  "builtAgainst": {
+    "engineVersion": "2.5.3",
+    "engineCommit": "743be3a04298f1286cf2120dda72fd12ec5badc5"
+  },
+  "id": "modern-calendar",
+  "name": "Modern Calendar",
+  "version": "0.1.0",
+  "description": "One calendar for your persona and the characters: the story date, plans, appointments and weekly routines, shared by the chats of a story. Reminds the model of what's coming up. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
+  "engine": {
+    "min": "2.5.0",
+    "maxExclusive": "3.0.0"
+  },
+  "kind": [
+    "agent"
+  ],
+  "entrypoints": {
+    "agents": "agents.json",
+    "server": "server.mjs",
+    "client": "client.js"
+  },
+  "contributions": {
+    "slots": [
+      "roleplay-tracker",
+      "tracker-panel"
+    ]
+  },
+  "files": [
+    {
+      "path": "agents.json",
+      "sha256": "9b1c1b5bf70bc0005532ae4109aff818520dcc83e9c6fbb2d9f2b064dd96e315",
+      "bytes": 4991
+    },
+    {
+      "path": "server.mjs",
+      "sha256": "5444a764af5e719bfe2dc1caf33e0d798098a5f52d1663653147aa8e8a213efb",
+      "bytes": 16405
+    },
+    {
+      "path": "core.mjs",
+      "sha256": "d0a19d919cda459b4def649ffc407c105d5164b9fe58383aad7fc5b6671b119f",
+      "bytes": 26193
+    },
+    {
+      "path": "client.js",
+      "sha256": "b976576fd8e39ca0095210b20640fae8a3449a16b5a420f0d761045011f7e9d9",
+      "bytes": 47765
+    }
+  ],
+  "permissions": [
+    "agent-runtime",
+    "chat-read",
+    "prompt-context",
+    "routes",
+    "storage",
+    "ui"
+  ],
+  "restartRequired": true
+}

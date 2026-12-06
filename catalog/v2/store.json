@@ -199,6 +199,13 @@
       "bannerPath": "../../store/banners/memory-nag.webp",
       "bannerSmallPath": "../../store/banners/memory-nag-1200.webp"
     },
+    "modern-calendar": {
+      "section": "trackers",
+      "tagline": "Plans, dates and weekly routines for everyone in the story.",
+      "iconPath": "../../store/icons/modern-calendar.webp",
+      "bannerPath": "../../store/banners/modern-calendar.webp",
+      "bannerSmallPath": "../../store/banners/modern-calendar-1200.webp"
+    },
     "modern-persona-tracker": {
       "section": "trackers",
       "tagline": "Your persona's outfit, pockets and day.",

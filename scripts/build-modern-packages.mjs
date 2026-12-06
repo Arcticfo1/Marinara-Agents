@@ -15,7 +15,7 @@ import { writeEnglishPackageLocale } from "./package-locales.mjs";
 import { createDeterministicZip } from "./deterministic-zip.mjs";
 
 export const FORK_RAW_ROOT = "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main";
-export const MODERN_PACKAGE_IDS = Object.freeze(["modern-persona-tracker"]);
+export const MODERN_PACKAGE_IDS = Object.freeze(["modern-calendar", "modern-persona-tracker"]);
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const artifactsDir = join(repoRoot, "artifacts");

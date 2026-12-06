@@ -4,6 +4,7 @@ This fork of `Pasta-Devs/Marinara-Agents` adds our own packages to the official 
 
 | Package | Folder |
 | --- | --- |
+| Modern Calendar | `packages/modern-calendar` |
 | Modern Persona Tracker | `packages/modern-persona-tracker` |
 
 ## Point Marinara at this catalog
@@ -23,12 +24,12 @@ When Marinara moves to a new major version (3.x), change `v2` to `v3` in that li
 ```
 npm ci
 node scripts/build-modern-packages.mjs
-node --test tests/modern-persona-tracker.test.mjs
+node --test tests/modern-calendar.test.mjs tests/modern-persona-tracker.test.mjs
 ```
 
 The build updates each package's manifest hashes, its locale file, the ZIP under `artifacts/` and the catalog, notes and store files. Commit all of them together, then push to `main`. GitHub's raw file cache can take about five minutes to show the new catalog.
 
-Each package keeps its store section and tagline in its own `store.json`; the build copies it into `store/store.json`. Raise the version in the package's `manifest.json` and add a `CHANGELOG.md` entry whenever a change ships. Marinara only offers an update when the version goes up.
+Each package keeps its store section and tagline in its own `store.json`; the build copies it into `store/store.json`. A new package also needs its id in `MODERN_PACKAGE_IDS` in `scripts/build-modern-packages.mjs`, and an icon and banners under `store/icons` and `store/banners`. Raise the version in the package's `manifest.json` and add a `CHANGELOG.md` entry whenever a change ships. Marinara only offers an update when the version goes up.
 
 ## Sync with upstream
 
