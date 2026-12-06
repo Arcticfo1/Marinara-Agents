@@ -15,9 +15,30 @@
     unlocked: icon('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>'),
     remove: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
     add: icon('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+    person: icon('<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/>'),
     hanger: icon('<path d="M12 4.5a2 2 0 1 1 2 2c-.9 0-2 .55-2 1.6"/><path d="M12 8.1 3.4 14.3c-1 .7-.5 2.2.7 2.2h15.8c1.2 0 1.7-1.5.7-2.2L12 8.1Z"/><path d="M7.5 19.5h9"/>'),
   };
   const SECTION_TITLE = "Modern Persona Tracker";
+  // Mirrors Marinara's getAvatarCropStyle, so the picture is framed as in the persona editor.
+  const avatarCropStyle = (crop) => {
+    if (!crop || typeof crop !== "object") return {};
+    if ("zoom" in crop) {
+      const transform = `scale(${crop.zoom}) translate(${crop.offsetX}%, ${crop.offsetY}%)`;
+      if (crop.fullImage) return { objectFit: "contain", transform };
+      return crop.zoom <= 1 ? {} : { transform };
+    }
+    const { srcX, srcY, srcWidth, srcHeight } = crop;
+    if (!(srcWidth > 0 && srcHeight > 0)) return {};
+    return {
+      position: "absolute",
+      width: `${100 / srcWidth}%`,
+      height: `${100 / srcHeight}%`,
+      left: `${(-srcX / srcWidth) * 100}%`,
+      top: `${(-srcY / srcHeight) * 100}%`,
+      maxWidth: "none",
+      maxHeight: "none",
+    };
+  };
   const escapeHtml = (value) =>
     String(value).replace(/[&<>"']/gu, (character) => `&#${character.charCodeAt(0)};`);
 
@@ -83,6 +104,20 @@
     button:focus-visible, textarea:focus-visible, .label-input:focus-visible { outline: 2px solid var(--primary, #a78bfa); outline-offset: 1px; }
     button:disabled { opacity: 0.45; cursor: default; }
     .add { justify-self: start; padding: 0.3rem 0.5rem; font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); font-weight: 600; }
+    .persona { display: flex; align-items: center; gap: 0.5rem; padding: 0.125rem 0.25rem 0.25rem; min-width: 0; }
+    .avatar { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center;
+      width: 2rem; height: 2rem; overflow: hidden; border-radius: 9999px; box-shadow: 0 0 0 1px var(--border, #3f3f46); }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .avatar.empty { background: color-mix(in oklab, var(--muted, #27272a) 30%, transparent);
+      color: color-mix(in oklab, var(--muted-foreground, #a1a1aa) 60%, transparent); }
+    .persona-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;
+      font-size: calc(0.875rem * var(--tracker-panel-font-scale, 1)); }
+    .off-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0 0.125rem; }
+    .off-title { color: var(--muted-foreground, #a1a1aa); font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); }
+    .chip { padding: 0.2rem 0.45rem; border: 1px dashed color-mix(in oklab, var(--border, #3f3f46) 90%, transparent);
+      border-radius: 9999px; font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); }
+    .chip:hover { color: var(--foreground, #f4f4f5); border-style: solid; }
+    @media (pointer: coarse) { .chip { min-height: 2.25rem; padding: 0.3rem 0.65rem; } }
     .note, .error { margin: 0; padding: 0.25rem 0.125rem; font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); line-height: 1.4; }
     .note { color: var(--muted-foreground, #a1a1aa); }
     .error { color: var(--destructive, #f87171); }
@@ -100,6 +135,8 @@
       this._props = null;
       this._chatId = null;
       this._rows = [];
+      this._persona = null;
+      this._avatar = null;
       this._status = "idle"; // idle | loading | ready | error
       this._error = "";
       this._saving = false;
@@ -182,8 +219,14 @@
         const body = await response.json();
         if (quiet && (this._dirty || this.editing())) return this.schedulePoll();
         const next = Array.isArray(body?.rows) ? body.rows : [];
-        const changed = JSON.stringify(next) !== JSON.stringify(this._rows) || this._status !== "ready";
+        const persona = typeof body?.persona === "string" ? body.persona : null;
+        const avatar = body?.avatar && typeof body.avatar.url === "string" ? body.avatar : null;
+        const changed =
+          JSON.stringify([next, persona, avatar]) !== JSON.stringify([this._rows, this._persona, this._avatar]) ||
+          this._status !== "ready";
         this._rows = next;
+        this._persona = persona;
+        this._avatar = avatar;
         this._status = "ready";
         this._error = "";
         if (changed) this.render();
@@ -206,7 +249,7 @@
       this._token += 1; // Drop any poll already in flight.
       this.renderMessages();
       try {
-        const rows = this._rows.map(({ id, label, value, locked }) => ({ id, label, value, locked }));
+        const rows = this._rows.map(({ id, label, value, locked, off }) => ({ id, label, value, locked, off: off === true }));
         const response = await apiFetch(`${API_ROOT}/${encodeURIComponent(chatId)}/rows`, {
           method: "PUT",
           body: { rows },
@@ -258,10 +301,11 @@
         return;
       }
 
+      body.append(this.renderPersona());
       if (this._rows.length === 0) {
         body.append(this.note("Nothing tracked yet. Rows appear once the story establishes them, or add your own."));
       }
-      for (const row of this._rows) body.append(this.renderRow(row));
+      for (const row of this._rows) if (!row.off) body.append(this.renderRow(row));
 
       const add = document.createElement("button");
       add.type = "button";
@@ -278,6 +322,35 @@
         input?.select();
       });
       body.append(add);
+      const offRows = this._rows.filter((row) => row.off);
+      if (offRows.length > 0) {
+        const tray = document.createElement("div");
+        tray.className = "off-rows";
+        tray.setAttribute("role", "group");
+        tray.setAttribute("aria-label", "Rows turned off");
+        const title = document.createElement("span");
+        title.className = "off-title";
+        title.textContent = "Turned off:";
+        tray.append(title);
+        for (const row of offRows) {
+          const on = document.createElement("button");
+          on.type = "button";
+          on.className = "chip";
+          on.innerHTML = `${ICONS.add}<span></span>`;
+          on.querySelector("span").textContent = row.label;
+          on.setAttribute("aria-label", `Turn ${row.label} back on`);
+          on.title = "Turn this row back on. The tracker fills it when the story gives evidence.";
+          on.addEventListener("click", () => {
+            row.off = false;
+            this._dirty = true;
+            this.render();
+            this.shadowRoot.querySelector(`[data-row="${row.id}"] textarea`)?.focus();
+            void this.save();
+          });
+          tray.append(on);
+        }
+        body.append(tray);
+      }
       const messages = document.createElement("div");
       messages.className = "messages";
       body.append(messages);
@@ -369,15 +442,18 @@
       remove.type = "button";
       remove.className = "icon-button";
       remove.innerHTML = ICONS.remove;
-      const removeLabel = row.owner === "agent" ? `Clear ${row.label}` : `Delete ${row.label}`;
+      const removeLabel = row.owner === "agent" ? `Turn off ${row.label}` : `Delete ${row.label}`;
       remove.setAttribute("aria-label", removeLabel);
       remove.title =
         row.owner === "agent"
-          ? "Clear this row. The tracker fills it again when the story gives evidence, unless it's locked."
+          ? "Turn this row off. The tracker stops filling it and the model stops seeing it. Turn it back on below."
           : "Delete this row";
       remove.addEventListener("click", () => {
-        if (row.owner === "agent") row.value = "";
-        else this._rows = this._rows.filter((entry) => entry.id !== row.id);
+        if (row.owner === "agent") {
+          row.off = true;
+          row.value = "";
+          row.locked = false;
+        } else this._rows = this._rows.filter((entry) => entry.id !== row.id);
         this._dirty = true;
         this.render();
         void this.save();
@@ -464,6 +540,35 @@
       const launcher = this.querySelector("[data-persona-launcher]");
       launcher?.setAttribute("aria-expanded", "false");
       if (restoreFocus && this.isConnected) launcher?.focus();
+    }
+
+    // The persona's picture and name, laid out like a card in Marinara's character tracker.
+    renderPersona() {
+      const head = document.createElement("div");
+      head.className = "persona";
+      const frame = document.createElement("span");
+      frame.className = "avatar";
+      if (this._avatar?.url) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.decoding = "async";
+        img.src = this._avatar.url;
+        Object.assign(img.style, avatarCropStyle(this._avatar.crop));
+        img.addEventListener("error", () => {
+          img.remove();
+          frame.classList.add("empty");
+          frame.innerHTML = ICONS.person;
+        });
+        frame.append(img);
+      } else {
+        frame.classList.add("empty");
+        frame.innerHTML = ICONS.person;
+      }
+      const name = document.createElement("span");
+      name.className = "persona-name";
+      name.textContent = this._persona || "Your persona";
+      head.append(frame, name);
+      return head;
     }
 
     note(text) {

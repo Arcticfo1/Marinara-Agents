@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 — 2026-12-06
+
+- Three new tracker rows from the original plan: **Sleep & food**, **Speaking** and **Unanswered messages**. Location stays with World State.
+- Turn off any tracker row you don't want with its × button. The tracker stops filling it and the model stops seeing it. Turned-off rows wait under the list, ready to turn back on.
+- The section now opens with your persona's picture and name, like a card in the character tracker, framed with the crop from the persona editor.
+
 ## 0.1.2 — 2026-12-05
 
 - When the chat hasn't shown what your persona is wearing, the tracker now uses the outfit in your persona card instead of making one up. If the card has several outfits, it picks the one the scene points to, or leaves Outfit empty.

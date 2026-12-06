@@ -67,7 +67,9 @@ test("the agent context lists every agent row, locks and author rows", () => {
     normalizeRows([{ id: "outfit", value: "Coat", locked: true }, { id: "u-notes1", label: "Notes", value: "Allergic to cats" }]),
     "Mara",
   );
-  assert.deepEqual(context.rows, { outfit: "Coat", condition: "Not established", activity: "Not established", carrying: "Not established" });
+  assert.deepEqual(Object.keys(context.rows), ["outfit", "condition", "rest", "activity", "carrying", "language", "messages"]);
+  assert.equal(context.rows.outfit, "Coat");
+  assert.equal(context.rows.messages, "Not established");
   assert.deepEqual(context.locked, ["outfit"]);
   assert.deepEqual(context.authorRows, [{ label: "Notes", value: "Allergic to cats" }]);
 });
@@ -102,7 +104,7 @@ test("the panel always lists the four tracker rows, author rows after them", asy
     { id: "u-mood01", label: "Mood", value: "Guarded" },
     { id: "activity", value: "Reading" },
   ]));
-  assert.deepEqual(rows.map((r) => r.id), ["outfit", "condition", "activity", "carrying", "u-mood01"]);
+  assert.deepEqual(rows.map((r) => r.id), ["outfit", "condition", "rest", "activity", "carrying", "language", "messages", "u-mood01"]);
   assert.equal(rows[0].value, "");
   assert.equal(promptBlock(rows, { personaName: "Ava" }).includes("Outfit"), false);
 });
@@ -121,4 +123,19 @@ test("the agent prompt grounds the outfit in the persona card and keeps pocket i
   assert.match(agent.defaultPromptTemplate, /Never put a phone, keys, wallet, bag/);
   assert.doesNotMatch(agent.defaultPromptTemplate, /set identity, not the current outfit/);
   assert.equal(agent.defaultSettings.contextSources.persona, true);
+});
+
+test("a turned-off row is never filled, never sent and hidden from the agent", () => {
+  const rows = normalizeRows([
+    { id: "language", value: "German with the landlord", off: true },
+    { id: "messages", value: "Text from Mara" },
+  ]);
+  assert.equal(rows[0].value, "");
+  const result = applyAgentUpdates(rows, { language: "French", messages: "Text from Mara about Friday" });
+  assert.equal(result.rows.find((r) => r.id === "language").value, "");
+  assert.equal(result.rows.find((r) => r.id === "messages").value, "Text from Mara about Friday");
+  assert.equal("language" in agentContext(result.rows, "Ava").rows, false);
+  assert.equal(promptBlock(result.rows, {}).includes("Speaking"), false);
+  assert.equal(normalizeRows([{ id: "u-notes1", label: "Notes", value: "x", off: true }])[0].off, false);
+  assert.throws(() => normalizeRows([{ id: "work", value: "x" }]));
 });

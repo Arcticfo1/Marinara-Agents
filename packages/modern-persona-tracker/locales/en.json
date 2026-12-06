@@ -6,12 +6,12 @@
   },
   "package": {
     "name": "Modern Persona Tracker",
-    "description": "Keeps your persona's outfit, physical condition, current activity and carried items, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode."
+    "description": "Keeps your persona's outfit, condition, sleep and meals, activity, belongings, language and unanswered messages, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode."
   },
   "agents": {
     "modern-persona-tracker": {
       "name": "Modern Persona Tracker",
-      "description": "Keeps your persona's outfit, physical condition, current activity and carried items for the model."
+      "description": "Keeps your persona's outfit, condition, sleep and meals, activity, belongings, language and unanswered messages for the model."
     }
   }
 }

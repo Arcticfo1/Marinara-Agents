@@ -201,7 +201,7 @@
     },
     "modern-persona-tracker": {
       "section": "trackers",
-      "tagline": "Your persona's outfit, condition and pockets.",
+      "tagline": "Your persona's outfit, pockets and day.",
       "iconPath": "../store/icons/modern-persona-tracker.webp",
       "bannerPath": "../store/banners/modern-persona-tracker.webp",
       "bannerSmallPath": "../store/banners/modern-persona-tracker-1200.webp"

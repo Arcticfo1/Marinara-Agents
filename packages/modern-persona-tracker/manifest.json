@@ -10,8 +10,8 @@
   },
   "id": "modern-persona-tracker",
   "name": "Modern Persona Tracker",
-  "version": "0.1.2",
-  "description": "Keeps your persona's outfit, physical condition, current activity and carried items, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
+  "version": "0.1.3",
+  "description": "Keeps your persona's outfit, condition, sleep and meals, activity, belongings, language and unanswered messages, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
   "engine": {
     "min": "2.5.0",
     "maxExclusive": "3.0.0"
@@ -33,23 +33,23 @@
   "files": [
     {
       "path": "agents.json",
-      "sha256": "ad38c46113957e8bc08d6c072c57803bc4393b7e346bd6c92e537156f350d9f1",
-      "bytes": 4787
+      "sha256": "c6494b4431ff126eb16c04cf3736f79314521e23500e92dbd7d445a23c5b769b",
+      "bytes": 5789
     },
     {
       "path": "server.mjs",
-      "sha256": "dc555a4a315de88b7b5959124f35387e94c6aab771ab0c1b77f7da9e7da5dbda",
-      "bytes": 10304
+      "sha256": "e62c94915b5f5eec305a742dcdc9120ef7153bde058a026aced2e29878d5db1c",
+      "bytes": 11582
     },
     {
       "path": "core.mjs",
-      "sha256": "60d6341244ddd4b0606a1979e02fa75a4e25bcb522a9614f3ab85342026a28e5",
-      "bytes": 8896
+      "sha256": "4adb25130592198ab95c7bc3cc811e428782565527fe5a3513bad7ed251690a2",
+      "bytes": 9717
     },
     {
       "path": "client.js",
-      "sha256": "b3f780543650f40979e3147530ff1b462a0bc4dd5aa7611641457f44ff26b32e",
-      "bytes": 21728
+      "sha256": "4e334de7e66cafaa4d0cfaa8030448389a098f907869c30074ed3e1ac1ae05b9",
+      "bytes": 26799
     }
   ],
   "permissions": [

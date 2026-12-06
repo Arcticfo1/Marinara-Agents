@@ -14,6 +14,33 @@ import {
   writeRows,
 } from "./core.mjs";
 
+/** The persona's picture as the tracker window shows it: a same-origin path, plus the crop set in the persona editor. */
+function avatarOf(data) {
+  const path = typeof data?.avatarPath === "string" ? data.avatarPath.trim() : "";
+  if (!path.startsWith("/") || path.startsWith("//")) return null;
+  let crop = data?.avatarCrop;
+  if (typeof crop === "string") {
+    try {
+      crop = crop ? JSON.parse(crop) : null;
+    } catch {
+      crop = null;
+    }
+  }
+  return { url: path, crop: cropOf(crop) };
+}
+
+function cropOf(crop) {
+  if (!crop || typeof crop !== "object") return null;
+  const numbers = (keys) => keys.every((key) => typeof crop[key] === "number" && Number.isFinite(crop[key]));
+  if (numbers(["srcX", "srcY", "srcWidth", "srcHeight"])) {
+    return { srcX: crop.srcX, srcY: crop.srcY, srcWidth: crop.srcWidth, srcHeight: crop.srcHeight };
+  }
+  if (numbers(["zoom", "offsetX", "offsetY"])) {
+    return { zoom: crop.zoom, offsetX: crop.offsetX, offsetY: crop.offsetY, fullImage: crop.fullImage === true };
+  }
+  return null;
+}
+
 export { PACKAGE_ID, STATE_SCHEMA_VERSION };
 
 let active = false;
@@ -111,11 +138,16 @@ function createRepository(runtime) {
     }
   }
 
-  async function personaName(personaId) {
-    if (typeof personaId !== "string" || !personaId) return null;
+  async function personaInfo(personaId) {
+    if (typeof personaId !== "string" || !personaId) return { name: null, avatar: null };
     const [record] = await resources.listPersonas([personaId]).catch(() => []);
-    const name = record?.data?.name;
-    return typeof name === "string" && name.trim() ? name.trim() : null;
+    const data = record?.data;
+    const name = typeof data?.name === "string" && data.name.trim() ? data.name.trim() : null;
+    return { name, avatar: avatarOf(data) };
+  }
+
+  async function personaName(personaId) {
+    return (await personaInfo(personaId)).name;
   }
 
   async function snapshot(chatId) {
@@ -134,7 +166,7 @@ function createRepository(runtime) {
       anchor,
       rows: withAgentRows(resolved.rows),
       inherited: resolved.anchor !== null && resolved.anchor !== anchor,
-      persona: await personaName(chat.personaId),
+      ...(await personaInfo(chat.personaId).then(({ name, avatar }) => ({ persona: name, avatar }))),
     };
   }
 

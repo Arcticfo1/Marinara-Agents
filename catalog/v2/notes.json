@@ -592,6 +592,12 @@
     "modern-persona-tracker": {
       "versions": [
         {
+          "version": "0.1.3",
+          "date": "2026-12-06",
+          "notes": "- Three new tracker rows from the original plan: **Sleep & food**, **Speaking** and **Unanswered messages**. Location stays with World State.\n- Turn off any tracker row you don't want with its × button. The tracker stops filling it and the model stops seeing it. Turned-off rows wait under the list, ready to turn back on.\n- The section now opens with your persona's picture and name, like a card in the character tracker, framed with the crop from the persona editor.",
+          "highlight": false
+        },
+        {
           "version": "0.1.2",
           "date": "2026-12-05",
           "notes": "- When the chat hasn't shown what your persona is wearing, the tracker now uses the outfit in your persona card instead of making one up. If the card has several outfits, it picks the one the scene points to, or leaves Outfit empty.\n- Phones, keys, wallets and bags go in Carrying, never in Outfit.\n- The tracker window always shows all four rows, so you can fill in an empty one yourself.\n- When the tracker says a row is no longer known, the row is cleared instead of showing \"Not established\" as text.",
