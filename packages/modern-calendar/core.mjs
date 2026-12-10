@@ -8,6 +8,9 @@
 // that is still "live": an author version, a version from another chat of the group, or a version whose reply is
 // on screen in this chat with the same swipe. So a swipe or a deleted reply takes the agent's change with it, the
 // way Marinara's own trackers behave. Each chat keeps its own story clock the same way.
+//
+// The story clock also holds the scene's place, weather and temperature, so the calendar can stand in for World State
+// in one call. The author can lock any of the five fields for one chat; the agent then leaves that field alone.
 
 export const PACKAGE_ID = "modern-calendar";
 export const DOCUMENT_KIND = "modern-calendar";
@@ -29,7 +32,15 @@ export const LIMITS = Object.freeze({
   contextEntries: 40,
   promptEvents: 8,
   promptRoutines: 8,
+  world: 80,
+  yearlyDays: 14,
 });
+
+/** The story clock fields the author can lock. */
+export const WORLD_FIELDS = Object.freeze(["date", "time", "location", "weather", "temperature"]);
+const PLACE_FIELDS = ["location", "weather", "temperature"];
+const OCCASIONS = new Set(["birthday", "anniversary", "other"]);
+const KIND_ORDER = { event: 0, yearly: 1, routine: 2 };
 
 const ENTRY_ID = /^e-[a-z0-9]{4,24}$/u;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
@@ -81,6 +92,41 @@ export function daysBetween(fromIso, toIsoDate) {
 
 export function weekdayOf(iso) {
   return WEEKDAYS[(utc(iso).getUTCDay() + 6) % 7];
+}
+
+const MONTH_DAY = /^(\d{2})-(\d{2})$/u;
+
+/** "03-12", or a full date whose year is dropped → "03-12"; anything else → null. 29 February is allowed. */
+export function normalizeMonthDay(value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  const short = MONTH_DAY.exec(text);
+  const monthDay = short ? text : isIsoDate(text) ? text.slice(5) : null;
+  return monthDay && isIsoDate(`2000-${monthDay}`) ? monthDay : null;
+}
+
+/** The next date on or after `todayIso` that a yearly entry falls on. 29 February falls on the 28th in other years. */
+export function nextYearly(monthDay, todayIso) {
+  const year = Number(todayIso.slice(0, 4));
+  for (const candidateYear of [year, year + 1]) {
+    let date = `${candidateYear}-${monthDay}`;
+    if (!isIsoDate(date)) date = `${candidateYear}-02-28`;
+    if (date >= todayIso) return date;
+  }
+  return `${year + 1}-${monthDay}`;
+}
+
+/** When a yearly entry comes next, in how many days, and how many years it will have been. */
+export function yearlyInfo(entry, todayIso) {
+  if (entry?.kind !== "yearly" || !isIsoDate(todayIso)) return null;
+  const date = nextYearly(entry.monthDay, todayIso);
+  const years = Number.isInteger(entry.since) ? Number(date.slice(0, 4)) - entry.since : null;
+  return { date, inDays: daysBetween(todayIso, date), years: years !== null && years > 0 ? years : null };
+}
+
+/** "turns 29" for a birthday, "5 years" for an anniversary or another yearly date; "" when the year isn't known. */
+export function yearlyAge(entry, years) {
+  if (!years) return "";
+  return entry.occasion === "birthday" ? `turns ${years}` : `${years} year${years === 1 ? "" : "s"}`;
 }
 
 /** "Mon", "monday", "MONDAY" → "Monday"; anything else → null. */
@@ -143,8 +189,8 @@ function normalizeWho(input) {
 /** The fields of one entry version, checked. `kind` decides which time fields apply. */
 export function normalizeFields(raw) {
   if (!isRecord(raw)) fail("An entry must be an object.");
-  const kind = raw.kind === "routine" ? "routine" : raw.kind === "event" || raw.kind === undefined ? "event" : null;
-  if (!kind) fail("An entry is either an event or a routine.");
+  const kind = raw.kind === undefined ? "event" : KIND_ORDER[raw.kind] !== undefined ? raw.kind : null;
+  if (!kind) fail("An entry is an event, a yearly date or a routine.");
   const title = clean(raw.title, LIMITS.title);
   if (!title) fail("An entry needs a title.");
   const fields = { kind, title, who: normalizeWho(raw.who), time: clean(raw.time, LIMITS.time), note: clean(raw.note, LIMITS.note) };
@@ -154,6 +200,14 @@ export function normalizeFields(raw) {
     fields.date = date;
     fields.day = date ? null : normalizeWeekday(raw.day);
     fields.status = STATUSES.has(raw.status) ? raw.status : "planned";
+  } else if (kind === "yearly") {
+    const given = typeof raw.date === "string" && raw.date.trim() ? raw.date : raw.monthDay;
+    fields.monthDay = normalizeMonthDay(given);
+    if (!fields.monthDay) fail(`"${String(given ?? "").slice(0, 20)}" is not a day of the year. Use MM-DD.`);
+    const fullYear = typeof given === "string" && isIsoDate(given.trim()) ? Number(given.trim().slice(0, 4)) : null;
+    const since = raw.since === null || raw.since === undefined || raw.since === "" ? fullYear : Number(raw.since);
+    fields.since = Number.isInteger(since) && since >= 1000 && since <= 9999 ? since : null;
+    fields.occasion = OCCASIONS.has(raw.occasion) ? raw.occasion : "other";
   } else {
     const days = Array.isArray(raw.days) ? raw.days.map(normalizeWeekday).filter(Boolean) : [];
     fields.days = WEEKDAYS.filter((day) => days.includes(day));
@@ -171,7 +225,7 @@ function normalizeSource(source) {
 }
 
 export function emptyDocument() {
-  return { schemaVersion: SCHEMA_VERSION, entries: {}, clocks: {} };
+  return { schemaVersion: SCHEMA_VERSION, entries: {}, clocks: {}, locks: {} };
 }
 
 function readDocumentData(data) {
@@ -180,6 +234,7 @@ function readDocumentData(data) {
     schemaVersion: SCHEMA_VERSION,
     entries: isRecord(document.entries) ? { ...document.entries } : {},
     clocks: isRecord(document.clocks) ? { ...document.clocks } : {},
+    locks: isRecord(document.locks) ? { ...document.locks } : {},
   };
 }
 
@@ -222,7 +277,7 @@ export function resolveCalendar(data, chatId, messages) {
   const document = readDocumentData(data);
   const index = messageIndex(messages);
   const clockVersion = liveVersion(document.clocks[chatId], chatId, index);
-  const clock = clockVersion ? clockOf(clockVersion) : { date: null, day: null, time: "" };
+  const clock = clockOf(clockVersion);
   const entries = [];
   for (const [id, stored] of Object.entries(document.entries)) {
     if (!ENTRY_ID.test(id) || !isRecord(stored)) continue;
@@ -243,17 +298,77 @@ export function resolveCalendar(data, chatId, messages) {
     });
   }
   entries.sort(compareEntries);
-  return { clock, entries };
+  return { clock, locks: locksOf(document, chatId), entries };
 }
 
 function clockOf(raw) {
   const date = isIsoDate(raw?.date) ? raw.date : null;
-  return { date, day: date ? weekdayOf(date) : normalizeWeekday(raw?.day), time: clean(raw?.time, LIMITS.time) };
+  const clock = { date, day: date ? weekdayOf(date) : normalizeWeekday(raw?.day), time: clean(raw?.time, LIMITS.time) };
+  for (const field of PLACE_FIELDS) clock[field] = clean(raw?.[field], LIMITS.world);
+  return clock;
 }
 
+/** The fields the author locked for this chat, as a list in WORLD_FIELDS order. */
+function locksOf(document, chatId) {
+  const stored = isRecord(document.locks?.[chatId]) ? document.locks[chatId] : {};
+  return WORLD_FIELDS.filter((field) => stored[field] === true);
+}
+
+/** True when the clock holds nothing at all. */
+export function clockIsEmpty(clock) {
+  return !clock.date && !clock.day && WORLD_FIELDS.every((field) => field === "date" || !clock[field]);
+}
+
+/**
+ * Lay a clock change over the current clock. Omitted fields keep their value, and locked fields never change. A weekday
+ * without a date moves a known date forward to that weekday, so "the next morning" works without the agent counting.
+ */
+function mergeClock(before, change, locked = []) {
+  const next = { ...before };
+  if (!locked.includes("date")) {
+    if (isIsoDate(change.date)) {
+      next.date = change.date;
+      next.day = weekdayOf(change.date);
+    } else if (change.day !== undefined) {
+      const day = normalizeWeekday(change.day);
+      if (day && before.date) {
+        if (day !== before.day) {
+          const ahead = (WEEKDAYS.indexOf(day) - WEEKDAYS.indexOf(before.day) + 7) % 7;
+          next.date = addDays(before.date, ahead);
+          next.day = day;
+        }
+      } else if (day) next.day = day;
+    }
+  }
+  for (const field of ["time", ...PLACE_FIELDS]) {
+    if (locked.includes(field) || change[field] === undefined || change[field] === null) continue;
+    const value = clean(change[field], field === "time" ? LIMITS.time : LIMITS.world);
+    if (value) next[field] = value;
+  }
+  return next;
+}
+
+/** Which of the five clock fields differ between two clocks. */
+function changedFields(before, after) {
+  return WORLD_FIELDS.filter((field) =>
+    field === "date" ? before.date !== after.date || before.day !== after.day : before[field] !== after[field],
+  );
+}
+
+const storedClock = (clock) => ({
+  date: clock.date,
+  day: clock.date ? null : clock.day,
+  time: clock.time,
+  location: clock.location,
+  weather: clock.weather,
+  temperature: clock.temperature,
+});
+
 function compareEntries(left, right) {
-  if (left.kind !== right.kind) return left.kind === "event" ? -1 : 1;
-  if (left.kind === "event") {
+  if (left.kind !== right.kind) return KIND_ORDER[left.kind] - KIND_ORDER[right.kind];
+  if (left.kind === "yearly") {
+    if (left.monthDay !== right.monthDay) return left.monthDay < right.monthDay ? -1 : 1;
+  } else if (left.kind === "event") {
     const leftDate = left.date ?? "9999-99-99";
     const rightDate = right.date ?? "9999-99-99";
     if (leftDate !== rightDate) return leftDate < rightDate ? -1 : 1;
@@ -313,7 +428,7 @@ export function pruneDocument(data, chatId, messages) {
 
 /**
  * Apply one change made in the panel. Author versions have no source, so swipes never undo them.
- * Actions: add, edit, delete, lock, setStatus, clock, importRoutines.
+ * Actions: add, edit, delete, lock, setStatus, clock, lockField, importRoutines.
  */
 export function applyUserAction(data, chatId, messages, action, { now = new Date().toISOString(), makeId = newEntryId } = {}) {
   if (!isRecord(action)) fail("The change must be an object.");
@@ -358,11 +473,27 @@ export function applyUserAction(data, chatId, messages, action, { now = new Date
       return { document, id: action.id };
     }
     case "clock": {
-      const date = action.date === null || action.date === "" || action.date === undefined ? null : action.date;
-      if (date !== null && !isIsoDate(date)) fail("The story date must be a real date.");
+      // The author sets the clock directly: a field sent empty is cleared, a field left out keeps its value.
+      const date = action.date === null || action.date === "" ? null : action.date;
+      if (date !== null && date !== undefined && !isIsoDate(date)) fail("The story date must be a real date.");
+      const clock = { ...resolved.clock };
+      if (date !== undefined) {
+        clock.date = date;
+        clock.day = date ? weekdayOf(date) : normalizeWeekday(action.day);
+      }
+      for (const field of ["time", ...PLACE_FIELDS]) {
+        if (typeof action[field] === "string") clock[field] = clean(action[field], field === "time" ? LIMITS.time : LIMITS.world);
+      }
       const versions = Array.isArray(document.clocks[chatId]) ? document.clocks[chatId] : [];
-      const clock = { date, day: date ? null : normalizeWeekday(action.day), time: clean(action.time, LIMITS.time) };
-      document.clocks[chatId] = [...versions, { ...clock, source: null, at: now }].slice(-LIMITS.versions);
+      document.clocks[chatId] = [...versions, { ...storedClock(clock), source: null, at: now }].slice(-LIMITS.versions);
+      return { document, id: null };
+    }
+    case "lockField": {
+      if (!WORLD_FIELDS.includes(action.field)) fail("That field can't be locked.");
+      const locks = { ...(isRecord(document.locks[chatId]) ? document.locks[chatId] : {}) };
+      if (action.locked === true) locks[action.field] = true;
+      else delete locks[action.field];
+      document.locks[chatId] = locks;
       return { document, id: null };
     }
     case "importRoutines": {
@@ -392,34 +523,40 @@ export function applyUserAction(data, chatId, messages, action, { now = new Date
 
 /**
  * Apply the agent's JSON. People arrive as short aliases (p1, p2…) and are mapped back to stable keys; a name the
- * calendar doesn't know is kept as written. Locked entries are never touched. Every version records the reply.
+ * calendar doesn't know is kept as written. Locked entries and locked clock fields are never touched. Every version
+ * records the reply.
  */
 export function applyAgentChanges(data, chatId, messages, changes, { aliases = {}, now = new Date().toISOString(), makeId = newEntryId } = {}) {
   if (!isRecord(changes)) fail("The calendar result must be a JSON object.", { code: "invalid_agent_result", statusCode: 502 });
   const source = currentSource(chatId, messages);
   const document = pruneDocument(data, chatId, messages);
-  const summary = { added: 0, updated: 0, removed: 0, clock: false, skippedLocked: 0, rejected: 0 };
+  const summary = { added: 0, updated: 0, removed: 0, clock: false, changedFields: [], skippedLocked: 0, rejected: 0 };
   if (!source) return { document, summary };
   const resolved = resolveCalendar(document, chatId, messages);
   const byId = new Map(resolved.entries.map((entry) => [entry.id, entry]));
   const mapWho = (who) => (Array.isArray(who) ? who.map((person) => aliases[clean(person, LIMITS.name)] ?? person) : who);
   const version = (fields, extra = {}) => ({ ...fields, ...extra, source, at: now });
 
-  if (isRecord(changes.clock)) {
-    const date = isIsoDate(changes.clock.date) ? changes.clock.date : null;
-    const clock = { date, day: date ? null : normalizeWeekday(changes.clock.day), time: clean(changes.clock.time, LIMITS.time) };
+  if (isRecord(changes.clock) || isRecord(changes.world)) {
     const before = resolved.clock;
-    if (clock.date !== before.date || clock.day !== (before.date ? null : before.day) || clock.time !== before.time) {
-      if (clock.date || clock.day || clock.time) {
-        const versions = Array.isArray(document.clocks[chatId]) ? document.clocks[chatId] : [];
-        document.clocks[chatId] = [...versions, { ...clock, source, at: now }].slice(-LIMITS.versions);
-        summary.clock = true;
-      }
+    const change = { ...(isRecord(changes.clock) ? changes.clock : {}) };
+    for (const field of PLACE_FIELDS) delete change[field];
+    if (isRecord(changes.world)) for (const field of PLACE_FIELDS) change[field] = changes.world[field];
+    const requested = WORLD_FIELDS.filter((field) => (field === "date" ? change.date ?? change.day : change[field]) != null);
+    summary.skippedLocked += requested.filter((field) => resolved.locks.includes(field)).length;
+    const after = mergeClock(before, change, resolved.locks);
+    summary.changedFields = changedFields(before, after);
+    if (summary.changedFields.length > 0) {
+      const versions = Array.isArray(document.clocks[chatId]) ? document.clocks[chatId] : [];
+      document.clocks[chatId] = [...versions, { ...storedClock(after), source, at: now }].slice(-LIMITS.versions);
     }
+    summary.clock = summary.changedFields.length > 0;
   }
 
   const additions = [
-    ...(Array.isArray(changes.add) ? changes.add.map((entry) => ({ ...entry, kind: entry?.kind === "routine" ? "routine" : "event" })) : []),
+    ...(Array.isArray(changes.add)
+      ? changes.add.map((entry) => ({ ...entry, kind: KIND_ORDER[entry?.kind] !== undefined ? entry.kind : "event" }))
+      : []),
     ...(Array.isArray(changes.routines) ? changes.routines.map((entry) => ({ ...entry, kind: "routine" })) : []),
   ].slice(0, LIMITS.agentAdds);
   for (const raw of additions) {
@@ -431,9 +568,12 @@ export function applyAgentChanges(data, chatId, messages, changes, { aliases = {
       summary.rejected += 1;
       continue;
     }
+    const sameWhen = (entry) =>
+      entry.kind === "routine" ? entry.days.join() === fields.days.join()
+        : entry.kind === "yearly" ? entry.monthDay === fields.monthDay
+          : entry.date === fields.date && entry.day === fields.day;
     const duplicate = resolved.entries.some(
-      (entry) => entry.kind === fields.kind && entry.title.toLowerCase() === fields.title.toLowerCase() &&
-        (entry.kind === "routine" ? entry.days.join() === fields.days.join() : entry.date === fields.date && entry.day === fields.day),
+      (entry) => entry.kind === fields.kind && entry.title.toLowerCase() === fields.title.toLowerCase() && sameWhen(entry),
     );
     if (duplicate) continue;
     document.entries[makeId()] = { locked: false, versions: [version(fields)] };
@@ -498,13 +638,17 @@ function displayWho(who, names, aliasOf) {
   return who.map((person) => (aliasOf ? aliasOf[person] ?? names[person] ?? person : names[person] ?? person));
 }
 
-/** The context the agent reads: the clock, World State's hint, the people and the entries near the story date. */
+/**
+ * The context the agent reads: the story clock and place, the people and the entries near the story date.
+ * `worldState` is World State's date, time and place when a chat still has one; the agent may take a missing value
+ * from it, so moving a chat from World State to the calendar keeps where the story was.
+ */
 export function agentContext(resolved, { people = [], worldState = null } = {}) {
   const { aliases, list } = peopleAliases(people);
   const aliasOf = Object.fromEntries(Object.entries(aliases).map(([alias, key]) => [key, alias]));
   const today = resolved.clock.date;
   const near = resolved.entries.filter((entry) => {
-    if (entry.kind === "routine") return true;
+    if (entry.kind !== "event") return true;
     if (!entry.date || !today) return entry.status === "planned" || !today;
     const offset = daysBetween(today, entry.date);
     return offset >= -2 && offset <= 30;
@@ -512,22 +656,28 @@ export function agentContext(resolved, { people = [], worldState = null } = {}) 
   const entries = near.slice(0, LIMITS.contextEntries).map((entry) => {
     const base = { id: entry.id, kind: entry.kind, title: entry.title, who: displayWho(entry.who, {}, aliasOf), time: entry.time || undefined };
     if (entry.kind === "event") Object.assign(base, { date: entry.date ?? undefined, day: entry.day ?? undefined, status: entry.status });
+    else if (entry.kind === "yearly") Object.assign(base, { date: entry.monthDay, occasion: entry.occasion, since: entry.since ?? undefined });
     else base.days = entry.days;
     if (entry.locked) base.locked = true;
     if (entry.note) base.note = entry.note;
     return base;
   });
-  const clock = {
-    date: resolved.clock.date ?? "unknown",
-    weekday: resolved.clock.day ?? "unknown",
-    time: resolved.clock.time || "unknown",
+  const unknown = (value) => value || "unknown";
+  const context = {
+    storyClock: { date: unknown(today), weekday: unknown(resolved.clock.day), time: unknown(resolved.clock.time) },
+    place: Object.fromEntries(PLACE_FIELDS.map((field) => [field, unknown(resolved.clock[field])])),
   };
-  return { aliases, context: { storyClock: clock, worldState, people: list, entries } };
+  const hint = isRecord(worldState)
+    ? Object.fromEntries(WORLD_FIELDS.map((field) => [field, clean(worldState[field], LIMITS.world)]).filter(([, value]) => value))
+    : {};
+  if (Object.keys(hint).length > 0) context.worldState = hint;
+  if (resolved.locks?.length) context.lockedFields = resolved.locks;
+  return { aliases, context: { ...context, people: list, entries } };
 }
 
 /**
- * The block the main model reads each turn: story time, the routines of the people in the scene for today, and the
- * next planned events. Null when there is nothing worth sending.
+ * The block the main model reads each turn: story time and place, the routines of the people in the scene for today,
+ * and what's coming up, birthdays and anniversaries included. Null when there is nothing worth sending.
  */
 export function promptBlock(resolved, { names = {}, presentKeys = [], wrapFormat } = {}) {
   const lines = [];
@@ -538,6 +688,9 @@ export function promptBlock(resolved, { names = {}, presentKeys = [], wrapFormat
     const when = today ? formatDate(today) : weekday ?? "";
     lines.push(`Story time: ${[when, clock.time].filter(Boolean).join(", ")}.`);
   }
+  const weather = [clock.weather, clock.temperature].filter(Boolean).join(", ");
+  if (clock.location) lines.push(`Place: ${clock.location}.`);
+  if (weather) lines.push(`Weather: ${weather}.`);
   const present = new Set(presentKeys);
   const who = (entry) => displayWho(entry.who, names).join(", ");
   if (weekday) {
@@ -549,23 +702,34 @@ export function promptBlock(resolved, { names = {}, presentKeys = [], wrapFormat
       for (const entry of routines) lines.push(`- ${who(entry) || "Someone"}: ${entry.title}${entry.time ? ` (${entry.time})` : ""}`);
     }
   }
-  const upcoming = resolved.entries
-    .filter((entry) => entry.kind === "event" && entry.status === "planned")
-    .filter((entry) => {
-      if (!entry.date) return true;
-      if (!today) return true;
-      const offset = daysBetween(today, entry.date);
-      return offset >= 0 && offset <= 7;
-    })
-    .slice(0, LIMITS.promptEvents);
-  if (upcoming.length > 0) {
-    lines.push("Coming up:");
-    for (const entry of upcoming) {
+  const upcoming = [];
+  for (const entry of resolved.entries) {
+    if (entry.kind === "event" && entry.status === "planned") {
+      const offset = entry.date && today ? daysBetween(today, entry.date) : null;
+      if (offset !== null && (offset < 0 || offset > 7)) continue;
       const day = entry.date ? dayLabel(entry.date, today) : entry.day ?? "Date not set";
       const people = who(entry);
-      lines.push(`- ${day}${entry.time ? `, ${entry.time}` : ""}: ${entry.title}${people ? ` (${people})` : ""}`);
+      upcoming.push({
+        plan: true,
+        // Without a story date, dated plans keep the calendar's own date order, ahead of undated ones.
+        order: offset ?? (entry.date ? upcoming.length - 1e6 : 99),
+        time: timeSortKey(entry.time),
+        line: `- ${day}${entry.time ? `, ${entry.time}` : ""}: ${entry.title}${people ? ` (${people})` : ""}`,
+      });
+    } else if (entry.kind === "yearly") {
+      const info = yearlyInfo(entry, today);
+      if (!info || info.inDays > LIMITS.yearlyDays) continue;
+      const age = yearlyAge(entry, info.years);
+      const away = info.inDays > 1 ? `, in ${info.inDays} days` : "";
+      upcoming.push({ order: info.inDays, time: -1, line: `- ${dayLabel(info.date, today)}${away}: ${entry.title}${age ? ` (${age})` : ""}` });
     }
-    lines.push("Only the people listed for a plan know about it, unless the story shows otherwise.");
+  }
+  upcoming.sort((left, right) => left.order - right.order || left.time - right.time);
+  const shown = upcoming.slice(0, LIMITS.promptEvents);
+  if (shown.length > 0) {
+    lines.push("Coming up:");
+    for (const item of shown) lines.push(item.line);
+    if (shown.some((item) => item.plan)) lines.push("Only the people listed for a plan know about it, unless the story shows otherwise.");
   }
   if (lines.length === 0) return null;
   if (wrapFormat === "markdown") return `## Calendar\n${lines.join("\n")}`;

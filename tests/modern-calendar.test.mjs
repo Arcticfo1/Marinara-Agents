@@ -9,6 +9,7 @@ import {
   applyUserAction,
   dayLabel,
   emptyDocument,
+  nextYearly,
   normalizeFields,
   normalizeWeekday,
   promptBlock,
@@ -17,7 +18,9 @@ import {
   routinesFromSchedule,
   timeSortKey,
   weekdayOf,
+  yearlyInfo,
 } from "../packages/modern-calendar/core.mjs";
+import { worldStateActive } from "../packages/modern-calendar/server.mjs";
 
 const msg = (id, role, activeSwipeIndex = 0) => ({ id, role, activeSwipeIndex });
 let counter = 0;
@@ -127,11 +130,16 @@ test("the agent sees aliases, near entries and the clock", () => {
     ],
     routines: [{ title: "Clinic shift", who: ["p2"], days: ["Monday", "Friday"], time: "09:00-17:00" }],
   }, { aliases, makeId });
-  const { context, aliases: map } = agentContext(resolveCalendar(document, "c1", messages), { people, worldState: { date: "Friday" } });
+  const { context, aliases: map } = agentContext(resolveCalendar(document, "c1", messages), {
+    people,
+    worldState: { date: "Friday", time: "", location: "Flat", presentCharacterIds: ["mara"] },
+  });
   assert.deepEqual(map, aliases);
   assert.equal(context.storyClock.weekday, "Friday");
   assert.deepEqual(context.entries.map((entry) => entry.title), ["Dinner", "Clinic shift"]);
   assert.deepEqual(context.entries[0].who, ["p1", "p2"]);
+  assert.deepEqual(context.place, { location: "unknown", weather: "unknown", temperature: "unknown" });
+  assert.deepEqual(context.worldState, { date: "Friday", location: "Flat" });
 });
 
 test("the prompt block shows story time, today's routines for people here and the next week", () => {
@@ -189,6 +197,78 @@ test("the author can set the clock and an event's status", () => {
   assert.throws(() => applyUserAction(document, "c1", messages, { type: "delete", id: "e-nothere1" }), /no longer exists/);
 });
 
+test("the agent moves place and weather, but never a locked field", () => {
+  const messages = [msg("a1", "assistant")];
+  let { document } = applyUserAction(emptyDocument(), "c1", messages, {
+    type: "clock", date: "2025-03-07", time: "18:40", location: "Clinic", weather: "clear", temperature: "11°C",
+  });
+  ({ document } = applyUserAction(document, "c1", messages, { type: "lockField", field: "weather", locked: true }));
+  const next = [...messages, msg("a2", "assistant")];
+  const result = applyAgentChanges(document, "c1", next, {
+    clock: { day: "Saturday", time: "morning" },
+    world: { location: "Luca's flat", weather: "rain" },
+  }, { aliases, makeId });
+  assert.deepEqual(result.summary.changedFields, ["date", "time", "location"]);
+  assert.equal(result.summary.skippedLocked, 1);
+  const { clock, locks } = resolveCalendar(result.document, "c1", next);
+  assert.equal(clock.date, "2025-03-08"); // A weekday alone moves a known date forward.
+  assert.equal(clock.location, "Luca's flat");
+  assert.equal(clock.weather, "clear");
+  assert.equal(clock.temperature, "11°C");
+  assert.deepEqual(locks, ["weather"]);
+  // Swiping the reply away brings the old place back; the lock is the author's and stays.
+  const swiped = resolveCalendar(result.document, "c1", [...messages, msg("a2", "assistant", 1)]);
+  assert.equal(swiped.clock.location, "Clinic");
+  assert.deepEqual(swiped.locks, ["weather"]);
+  // Another chat of the group has its own locks.
+  assert.deepEqual(resolveCalendar(result.document, "c2", []).locks, []);
+});
+
+test("the panel knows when World State still runs beside the calendar", () => {
+  assert.equal(worldStateActive({ enableAgents: true, activeAgentIds: ["modern-calendar"] }), false);
+  assert.equal(worldStateActive({ enableAgents: true, activeAgentIds: ["world-state"] }), true);
+  assert.equal(worldStateActive({ enableAgents: false, activeAgentIds: ["world-state"] }), false);
+});
+
+test("the prompt block shows the place and weather", () => {
+  const messages = [msg("a1", "assistant")];
+  const { document } = applyUserAction(emptyDocument(), "c1", messages, {
+    type: "clock", date: "2025-03-07", time: "18:40", location: "Luca's flat", weather: "rain", temperature: "9°C",
+  });
+  const resolved = resolveCalendar(document, "c1", messages);
+  assert.equal(promptBlock(resolved, {}), "<calendar>\nStory time: Friday 7 March 2025, 18:40.\nPlace: Luca's flat.\nWeather: rain, 9°C.\n</calendar>");
+});
+
+test("yearly dates: next occurrence, age, the agent adds them once, and the block shows them when near", () => {
+  assert.equal(nextYearly("03-12", "2025-03-07"), "2025-03-12");
+  assert.equal(nextYearly("01-02", "2025-03-07"), "2026-01-02");
+  assert.equal(nextYearly("02-29", "2025-02-01"), "2025-02-28");
+  assert.equal(normalizeFields({ kind: "yearly", title: "Mara's birthday", date: "1996-03-12" }).since, 1996);
+  assert.throws(() => normalizeFields({ kind: "yearly", title: "Bad", date: "13-01" }));
+  const messages = [msg("a1", "assistant")];
+  let { document } = applyAgentChanges(emptyDocument(), "c1", messages, {
+    clock: { date: "2025-03-07" },
+    add: [
+      { kind: "yearly", title: "Mara's birthday", who: ["p2"], date: "03-12", occasion: "birthday", since: 1996 },
+      { kind: "yearly", title: "First date", who: ["p1", "p2"], date: "06-01", occasion: "anniversary" },
+    ],
+  }, { aliases, makeId });
+  const again = applyAgentChanges(document, "c1", [...messages, msg("a2", "assistant")], {
+    add: [{ kind: "yearly", title: "mara's birthday", date: "03-12" }],
+  }, { aliases, makeId });
+  assert.equal(again.summary.added, 0);
+  const resolved = resolveCalendar(document, "c1", messages);
+  const birthday = resolved.entries.find((entry) => entry.kind === "yearly" && entry.occasion === "birthday");
+  assert.deepEqual(yearlyInfo(birthday, "2025-03-07"), { date: "2025-03-12", inDays: 5, years: 29 });
+  const block = promptBlock(resolved, { names: { "char:mara": "Mara" } });
+  assert.match(block, /- Wednesday 12 March, in 5 days: Mara's birthday \(turns 29\)/);
+  assert.doesNotMatch(block, /First date/);
+  const { context } = agentContext(resolved, { people });
+  assert.deepEqual(context.entries.find((entry) => entry.kind === "yearly"), {
+    id: birthday.id, kind: "yearly", title: "Mara's birthday", who: ["p2"], time: undefined, date: "03-12", occasion: "birthday", since: 1996,
+  });
+});
+
 test("the manifest declares both tracker slots and the agent prompt keeps its rules", async () => {
   const manifest = JSON.parse(await readFile(new URL("../packages/modern-calendar/manifest.json", import.meta.url), "utf8"));
   assert.ok(manifest.contributions.slots.includes("roleplay-tracker"));
@@ -196,4 +276,6 @@ test("the manifest declares both tracker slots and the agent prompt keeps its ru
   const [agent] = JSON.parse(await readFile(new URL("../packages/modern-calendar/agents.json", import.meta.url), "utf8"));
   assert.match(agent.defaultPromptTemplate, /Never add a plan someone only suggested/);
   assert.match(agent.defaultPromptTemplate, /"locked"/);
+  assert.match(agent.defaultPromptTemplate, /Never output a locked field/);
+  assert.match(agent.defaultPromptTemplate, /"kind":"yearly"/);
 });

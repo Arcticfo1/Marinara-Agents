@@ -3097,8 +3097,8 @@
         },
         "id": "modern-calendar",
         "name": "Modern Calendar",
-        "version": "0.1.0",
-        "description": "One calendar for your persona and the characters: the story date, plans, appointments and weekly routines, shared by the chats of a story. Reminds the model of what's coming up. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
+        "version": "0.2.0",
+        "description": "One calendar for your persona and the characters: the story date, time, place and weather, plans, birthdays and weekly routines, shared by the chats of a story, all in one agent call. Takes the place of World State. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
           "maxExclusive": "3.0.0"
@@ -3120,23 +3120,23 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "9b1c1b5bf70bc0005532ae4109aff818520dcc83e9c6fbb2d9f2b064dd96e315",
-            "bytes": 4991
+            "sha256": "33e9351414dbc84f519006342772db16f85bfdbb12e31fb8757771885a5701c9",
+            "bytes": 6884
           },
           {
             "path": "server.mjs",
-            "sha256": "5444a764af5e719bfe2dc1caf33e0d798098a5f52d1663653147aa8e8a213efb",
-            "bytes": 16405
+            "sha256": "cc25c88da95587eedf063e0f55ec360b1da7e736746571acd47806c11284d25a",
+            "bytes": 16814
           },
           {
             "path": "core.mjs",
-            "sha256": "d0a19d919cda459b4def649ffc407c105d5164b9fe58383aad7fc5b6671b119f",
-            "bytes": 26193
+            "sha256": "eb0eb9662d4e649c33ed47b1739a93f6eca4d8616e1e9b77a27e25a76d6271f0",
+            "bytes": 34601
           },
           {
             "path": "client.js",
-            "sha256": "b976576fd8e39ca0095210b20640fae8a3449a16b5a420f0d761045011f7e9d9",
-            "bytes": 47765
+            "sha256": "1b02a8638bafb96c207a64f389cd8a922030e9f4c743fcc1d309f28d3850eabd",
+            "bytes": 57186
           }
         ],
         "permissions": [
@@ -3151,9 +3151,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.1.0.zip",
-        "sha256": "44826e50e1660736904721e494bd8a79c977695fc1f8647251e5f20c48b22d6f",
-        "bytes": 97460
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.2.0.zip",
+        "sha256": "2916ed9a27e60736c3c88435c510373b646fb9c75d39ed7da0907c3658999259",
+        "bytes": 117629
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-calendar/README.md"
     },

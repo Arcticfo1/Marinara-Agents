@@ -6,10 +6,12 @@ import {
   agentContext,
   applyAgentChanges,
   applyUserAction,
+  clockIsEmpty,
   emptyDocument,
   promptBlock,
   resolveCalendar,
   routinesFromSchedule,
+  yearlyInfo,
 } from "./core.mjs";
 
 export { PACKAGE_ID, SCHEMA_VERSION };
@@ -70,6 +72,14 @@ function isActiveFor(chatMeta) {
     Array.isArray(chatMeta.activeAgentIds) &&
     chatMeta.activeAgentIds.includes(PACKAGE_ID)
   );
+}
+
+const WORLD_STATE_ID = "world-state";
+
+/** True when World State still runs in the chat. The calendar keeps the same fields, so the panel offers to drop it. */
+export function worldStateActive(chatMeta) {
+  const meta = chatMeta && typeof chatMeta === "object" ? chatMeta : {};
+  return meta.enableAgents === true && Array.isArray(meta.activeAgentIds) && meta.activeAgentIds.includes(WORLD_STATE_ID);
 }
 
 /** Related chats and branches share Marinara's group id, so they share one calendar. A lone chat has its own. */
@@ -154,6 +164,8 @@ function createRepository(runtime) {
       date: pick(state.date),
       time: pick(state.time),
       location: pick(state.location),
+      weather: pick(state.weather),
+      temperature: pick(state.temperature),
       presentCharacterIds: Array.isArray(state.presentCharacterIds) ? state.presentCharacterIds : [],
     };
   }
@@ -218,19 +230,20 @@ function createRepository(runtime) {
 
   async function panel(chatId) {
     const { chat, scope, resolved } = await snapshot(chatId);
-    const [people, worldState] = await Promise.all([peopleOf(chat), worldStateOf(chat.id)]);
+    const people = await peopleOf(chat);
     return {
       chatId: chat.id,
       scope: scope.scope,
       clock: resolved.clock,
-      worldState: worldState ? { date: worldState.date ?? null, time: worldState.time ?? null } : null,
+      locks: resolved.locks,
+      worldStateActive: worldStateActive(parseJsonObject(chat.metadata)),
       people: people.map(({ key, name, avatar, schedule }) => ({
         key,
         name,
         avatar,
         hasSchedule: Boolean(schedule && typeof schedule === "object" && schedule.days),
       })),
-      entries: resolved.entries,
+      entries: resolved.entries.map((entry) => (entry.kind === "yearly" ? { ...entry, next: yearlyInfo(entry, resolved.clock.date) } : entry)),
     };
   }
 
@@ -257,8 +270,7 @@ function createRepository(runtime) {
   async function agentInput(chatId) {
     const { chat, resolved } = await snapshot(chatId);
     const [people, worldState] = await Promise.all([peopleOf(chat), worldStateOf(chat.id)]);
-    const hint = worldState ? { date: worldState.date, time: worldState.time, location: worldState.location } : null;
-    return agentContext(resolved, { people, worldState: hint });
+    return agentContext(resolved, { people, worldState });
   }
 
   async function applyAgentResult(chatId, changes) {
@@ -278,7 +290,7 @@ function createRepository(runtime) {
 
   async function promptFor(request) {
     const { chat, resolved } = await snapshot(request.chatId);
-    if (resolved.entries.length === 0 && !resolved.clock.date && !resolved.clock.day && !resolved.clock.time) return null;
+    if (resolved.entries.length === 0 && clockIsEmpty(resolved.clock)) return null;
     const [people, worldState] = await Promise.all([peopleOf(chat), worldStateOf(chat.id)]);
     const names = Object.fromEntries(people.map((person) => [person.key, person.name]));
     const present = new Set(people.filter((person) => person.key.startsWith("persona:")).map((person) => person.key));

@@ -201,7 +201,7 @@
     },
     "modern-calendar": {
       "section": "trackers",
-      "tagline": "Plans, dates and weekly routines for everyone in the story.",
+      "tagline": "Time, place, plans and birthdays for everyone in the story.",
       "iconPath": "../store/icons/modern-calendar.webp",
       "bannerPath": "../store/banners/modern-calendar.webp",
       "bannerSmallPath": "../store/banners/modern-calendar-1200.webp"

@@ -11,7 +11,17 @@
   const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
     "November", "December"];
-  const LIMITS = { title: 120, time: 40, note: 200, name: 60, who: 8 };
+  const LIMITS = { title: 120, time: 40, note: 200, name: 60, who: 8, world: 80, yearlyDays: 14 };
+  const WORLD_ROWS = [
+    ["date", "Date"],
+    ["time", "Time"],
+    ["location", "Location"],
+    ["weather", "Weather"],
+    ["temperature", "Temperature"],
+  ];
+  const PLACE_FIELDS = ["location", "weather", "temperature"];
+  const OCCASIONS = [["birthday", "Birthday"], ["anniversary", "Anniversary"], ["other", "Other yearly date"]];
+  const KIND_NAMES = { event: "event", routine: "routine", yearly: "yearly date" };
   const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
   const icon = (paths, size = 14) =>
@@ -50,6 +60,18 @@
     return date.toISOString().slice(0, 10);
   };
   const daysBetween = (from, to) => Math.round((utc(to) - utc(from)) / 86_400_000);
+  /** "12 March" for a yearly entry's MM-DD. */
+  const monthDayText = (monthDay, short = false) => {
+    const [month, day] = String(monthDay ?? "").split("-").map(Number);
+    if (!month || !day) return "";
+    const name = MONTHS[month - 1] ?? "";
+    return `${day} ${short ? name.slice(0, 3) : name}`;
+  };
+  /** "turns 29" for a birthday, "5 years" otherwise; "" when the year isn't known. */
+  const yearlyAge = (entry, years) => {
+    if (!years) return "";
+    return entry.occasion === "birthday" ? `turns ${years}` : `${years} year${years === 1 ? "" : "s"}`;
+  };
   const weekdayOf = (iso) => WEEKDAYS[(utc(iso).getUTCDay() + 6) % 7];
   const formatDate = (iso, { withYear = true, short = false } = {}) => {
     const date = utc(iso);
@@ -249,6 +271,13 @@
     .week-item { padding: 0.25rem 0.375rem; border-radius: var(--radius-sm, 0.375rem); line-height: 1.3;
       background: color-mix(in oklab, var(--primary, #a78bfa) 16%, transparent); overflow-wrap: anywhere; }
     .week-item.routine { background: transparent; border: 1px dashed color-mix(in oklab, var(--border, #3f3f46) 90%, transparent); }
+    .week-item.yearly { box-shadow: inset 3px 0 0 var(--primary, #a78bfa); }
+    .world { display: grid; gap: 0.125rem; }
+    .world-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+    .world-row { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; min-height: 1.75rem; }
+    .world-row .field-name { color: var(--muted-foreground, #a1a1aa); font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); }
+    .world-row .field-value { overflow-wrap: anywhere; line-height: 1.35; }
+    .world-row.locked .field-value { color: var(--primary, #a78bfa); }
     @media (pointer: coarse) { .icon-button { width: 2.25rem; height: 2.25rem; } .chip { min-height: 2.25rem; } }
   `;
 
@@ -432,7 +461,7 @@
         body.append(h("p", { class: "error", role: "alert" }, this._error));
         return;
       }
-      body.append(this.renderClock(), this.renderEvents(), this.renderRoutines(), h("div", { class: "status", "aria-live": "polite" }));
+      body.append(this.renderClock(), this.renderEvents(), this.renderYearlyList(), this.renderRoutines(), h("div", { class: "status", "aria-live": "polite" }));
       this.renderStatus();
     }
 
@@ -444,25 +473,34 @@
       else if (this._busy) slot.append(h("p", { class: "note" }, "Saving…"));
     }
 
-    renderClock() {
+    worldValue(field) {
       const clock = this._data?.clock ?? {};
+      if (field === "date") return clock.date ? formatDate(clock.date) : clock.day ?? "";
+      return clock[field] ?? "";
+    }
+
+    renderClock() {
       if (this._form?.mode === "clock") return h("div", { class: "card" }, this.renderClockForm());
-      const when = clock.date ? formatDate(clock.date) : clock.day ?? "";
-      const value = [when, clock.time].filter(Boolean).join(" · ");
-      const world = this._data?.worldState;
-      const worldText = world ? [world.date, world.time].filter(Boolean).join(", ") : "";
-      const scope = this._data?.scope === "group" ? "Shared by the chats of this story." : "";
-      return h(
-        "div",
-        { class: "card clock" },
-        h("p", { class: "label" }, "Story time"),
-        h("div", { class: "actions", style: "grid-row: span 2" },
-          iconButton(ICONS.edit, "Set the story date and time", () => this.openForm({ mode: "clock" }))),
-        h("div", {},
-          h("div", { class: value ? "clock-value" : "clock-value muted" }, value || "Not set yet"),
-          worldText ? h("div", { class: "small muted" }, `World State: ${worldText}`) : null,
-          scope ? h("div", { class: "small muted" }, scope) : null),
-      );
+      const locks = new Set(Array.isArray(this._data?.locks) ? this._data.locks : []);
+      const card = h("section", { class: "card world", "aria-label": "Story time and place" },
+        h("div", { class: "world-head" },
+          h("p", { class: "label" }, "Story time and place"),
+          iconButton(ICONS.edit, "Set the story time and place", () => this.openForm({ mode: "clock" }))));
+      for (const [field, label] of WORLD_ROWS) {
+        const value = this.worldValue(field);
+        const locked = locks.has(field);
+        card.append(h("div", { class: `world-row${locked ? " locked" : ""}` },
+          h("span", { class: "field-name" }, label),
+          h("span", { class: value ? "field-value" : "field-value muted" }, value || "Not set"),
+          iconButton(locked ? ICONS.locked : ICONS.unlocked, locked ? `Unlock ${label.toLowerCase()}` : `Lock ${label.toLowerCase()}`,
+            () => void this.act({ type: "lockField", field, locked: !locked }),
+            { "aria-pressed": locked ? "true" : "false", title: locked ? `Locked: the calendar won't change the ${label.toLowerCase()}` : `Lock to keep the ${label.toLowerCase()} as it is` })));
+      }
+      if (this._data?.worldStateActive) {
+        card.append(h("div", { class: "small muted" }, "World State is also on in this chat and keeps the same fields with a call of its own. Remove it under Chat Settings → Agents to save that call."));
+      }
+      if (this._data?.scope === "group") card.append(h("div", { class: "small muted" }, "Plans are shared by the chats of this story; each chat keeps its own time and place."));
+      return card;
     }
 
     renderEvents() {
@@ -480,8 +518,9 @@
           h("button", { type: "button", class: "text-button", onclick: () => this.openWeek(), "aria-haspopup": "dialog", html: `${ICONS.week}<span>Week</span>` })),
       );
       const groups = new Map();
-      for (const entry of events) {
-        const key = entry.date ?? `~${entry.day ?? ""}`;
+      const soonYearly = this.entries("yearly").filter((entry) => entry.next && entry.next.inDays <= LIMITS.yearlyDays);
+      for (const entry of [...events, ...soonYearly]) {
+        const key = entry.kind === "yearly" ? entry.next.date : entry.date ?? `~${entry.day ?? ""}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(entry);
       }
@@ -496,8 +535,11 @@
       for (const key of keys) {
         const label = key.startsWith("~") ? (key.length > 1 ? `${key.slice(1)} (date not set)` : "Date not set") : dayLabel(key, today);
         section.append(h("p", { class: "day-label" }, label));
-        for (const entry of groups.get(key).sort((a, b) => timeSortKey(a.time) - timeSortKey(b.time))) {
-          section.append(this._form?.mode === "edit" && this._form.id === entry.id ? h("div", { class: "card" }, this.renderEntryForm()) : this.renderEvent(entry));
+        const sortKey = (entry) => (entry.kind === "yearly" ? -1 : timeSortKey(entry.time));
+        for (const entry of groups.get(key).sort((a, b) => sortKey(a) - sortKey(b))) {
+          // A yearly date shown here is edited in its own list, so it never opens a second form.
+          if (entry.kind === "yearly") section.append(this.renderYearly(entry, { compact: true }));
+          else section.append(this._form?.mode === "edit" && this._form.id === entry.id ? h("div", { class: "card" }, this.renderEntryForm()) : this.renderEvent(entry));
         }
       }
       if (this._form?.mode === "add" && this._form.kind === "event") section.append(h("div", { class: "card" }, this.renderEntryForm()));
@@ -601,6 +643,51 @@
       );
     }
 
+    renderYearlyList() {
+      const list = this.entries("yearly").sort((left, right) => {
+        const leftDays = left.next?.inDays ?? 400;
+        const rightDays = right.next?.inDays ?? 400;
+        return leftDays - rightDays || String(left.monthDay).localeCompare(String(right.monthDay));
+      });
+      const details = h("details", { class: "day" });
+      if (this._yearlyOpen ?? list.length <= 4) details.open = true;
+      details.addEventListener("toggle", () => {
+        this._yearlyOpen = details.open;
+      });
+      details.append(h("summary", {}, h("span", { class: "label" }, `Birthdays and anniversaries (${list.length})`)));
+      if (list.length === 0 && !(this._form?.mode === "add" && this._form.kind === "yearly")) {
+        details.append(h("p", { class: "note" }, "Dates that come back every year. The calendar adds them when the story mentions one, or add one yourself."));
+      }
+      for (const entry of list) {
+        details.append(this._form?.mode === "edit" && this._form.id === entry.id ? h("div", { class: "card" }, this.renderEntryForm()) : this.renderYearly(entry));
+      }
+      if (this._form?.mode === "add" && this._form.kind === "yearly") details.append(h("div", { class: "card" }, this.renderEntryForm()));
+      else details.append(h("div", { class: "button-row" },
+        h("button", { type: "button", class: "text-button", onclick: () => this.openForm({ mode: "add", kind: "yearly" }), html: `${ICONS.add}<span>Add birthday or anniversary</span>` })));
+      return details;
+    }
+
+    renderYearly(entry, { compact = false } = {}) {
+      const next = entry.next;
+      const away = next ? (next.inDays === 0 ? "today" : next.inDays === 1 ? "tomorrow" : `in ${next.inDays} days`) : "";
+      const detail = [compact ? "" : away, yearlyAge(entry, next?.years), entry.who?.length ? entry.who.map((key) => this.nameOf(key)).join(", ") : ""]
+        .filter(Boolean).join(" · ");
+      const occasion = OCCASIONS.find(([value]) => value === entry.occasion)?.[0] ?? "other";
+      return h(
+        "div",
+        { class: `card item${entry.locked ? " locked" : ""}`, "data-entry": compact ? undefined : entry.id },
+        h("div", { class: "when" }, compact ? "Yearly" : monthDayText(entry.monthDay, true)),
+        h("div", {},
+          h("div", { class: "title" }, entry.title, occasion !== "other" ? h("span", { class: "badge" }, occasion) : null),
+          detail ? h("div", { class: "who" }, detail) : null,
+          entry.note && !compact ? h("div", { class: "who" }, entry.note) : null),
+        compact ? h("div", {}) : h("div", { class: "actions" },
+          this.lockButton(entry),
+          iconButton(ICONS.edit, `Edit ${entry.title}`, () => this.openForm({ mode: "edit", id: entry.id })),
+          iconButton(ICONS.remove, `Delete ${entry.title}`, () => this.confirmDelete(entry))),
+      );
+    }
+
     // ── Forms ──
 
     openForm(form) {
@@ -611,8 +698,15 @@
       if (form.mode === "clock") {
         const clock = this._data?.clock ?? {};
         draft = { date: clock.date ?? "", day: clock.date ? "" : clock.day ?? "", time: clock.time ?? "" };
+        for (const field of PLACE_FIELDS) draft[field] = clock[field] ?? "";
       } else if (entry) {
         draft = { ...entry, who: [...(entry.who ?? [])], days: [...(entry.days ?? [])] };
+        if (entry.kind === "yearly") {
+          const [month, day] = String(entry.monthDay ?? "").split("-");
+          Object.assign(draft, { month: String(Number(month) || ""), dayOfMonth: String(Number(day) || ""), since: entry.since ? String(entry.since) : "" });
+        }
+      } else if (form.kind === "yearly") {
+        draft = { kind: "yearly", title: "", month: "", dayOfMonth: "", since: "", occasion: "birthday", who: [], note: "" };
       } else {
         draft = form.kind === "routine"
           ? { kind: "routine", title: "", time: "", days: [], who: personaKey ? [personaKey] : [], note: "" }
@@ -652,17 +746,28 @@
       time.addEventListener("input", () => {
         draft.time = time.value;
       });
+      const placeInputs = [["location", "Location", "Luca's flat, Old Town"], ["weather", "Weather", "Light rain"], ["temperature", "Temperature", "9°C"]]
+        .map(([field, label, placeholder]) => {
+          const input = h("input", { type: "text", value: draft[field], maxlength: LIMITS.world, placeholder, "aria-label": label });
+          input.addEventListener("input", () => {
+            draft[field] = input.value;
+          });
+          return h("label", { class: "field" }, h("span", { class: "small muted" }, label), input);
+        });
       form.append(
-        h("p", { class: "label" }, "Story time"),
+        h("p", { class: "label" }, "Story time and place"),
         h("div", { class: "field-row" },
           h("label", { class: "field" }, h("span", { class: "small muted" }, "Date"), date),
           h("label", { class: "field" }, h("span", { class: "small muted" }, "Or weekday only"), day)),
         h("label", { class: "field" }, h("span", { class: "small muted" }, "Time"), time),
+        ...placeInputs,
         this.formButtons(),
       );
       form.addEventListener("submit", (event) => {
         event.preventDefault();
-        void this.act({ type: "clock", date: draft.date || null, day: draft.date ? null : draft.day || null, time: draft.time });
+        const action = { type: "clock", date: draft.date || null, day: draft.date ? null : draft.day || null, time: draft.time };
+        for (const field of PLACE_FIELDS) action[field] = draft[field];
+        void this.act(action);
       });
       form.addEventListener("keydown", (event) => this.escapeCloses(event));
       return form;
@@ -671,8 +776,11 @@
     renderEntryForm() {
       const { draft, mode } = this._form;
       const isRoutine = draft.kind === "routine";
-      const form = h("form", { "aria-label": `${mode === "add" ? "New" : "Edit"} ${isRoutine ? "routine" : "event"}` });
-      const title = h("input", { type: "text", value: draft.title, maxlength: LIMITS.title, required: true, placeholder: isRoutine ? "Clinic shift" : "Dinner at Luca's", "aria-label": "Title" });
+      const isYearly = draft.kind === "yearly";
+      const heading = `${mode === "add" ? "New" : "Edit"} ${KIND_NAMES[draft.kind] ?? "event"}`;
+      const form = h("form", { "aria-label": heading });
+      const placeholder = isRoutine ? "Clinic shift" : isYearly ? "Mara's birthday" : "Dinner at Luca's";
+      const title = h("input", { type: "text", value: draft.title, maxlength: LIMITS.title, required: true, placeholder, "aria-label": "Title" });
       title.addEventListener("input", () => {
         draft.title = title.value;
       });
@@ -680,10 +788,36 @@
       time.addEventListener("input", () => {
         draft.time = time.value;
       });
-      form.append(h("p", { class: "label" }, `${mode === "add" ? "New" : "Edit"} ${isRoutine ? "routine" : "event"}`),
+      form.append(h("p", { class: "label" }, heading),
         h("label", { class: "field" }, h("span", { class: "small muted" }, "Title"), title));
 
-      if (isRoutine) {
+      if (isYearly) {
+        const month = h("select", { "aria-label": "Month", required: true },
+          h("option", { value: "" }, "—"), MONTHS.map((name, index) => h("option", { value: String(index + 1) }, name)));
+        month.value = draft.month;
+        month.addEventListener("change", () => {
+          draft.month = month.value;
+        });
+        const dayOfMonth = h("input", { type: "number", min: 1, max: 31, value: draft.dayOfMonth, required: true, "aria-label": "Day of the month" });
+        dayOfMonth.addEventListener("input", () => {
+          draft.dayOfMonth = dayOfMonth.value;
+        });
+        const occasion = h("select", { "aria-label": "Kind of date" }, OCCASIONS.map(([value, label]) => h("option", { value }, label)));
+        occasion.value = draft.occasion ?? "other";
+        occasion.addEventListener("change", () => {
+          draft.occasion = occasion.value;
+        });
+        const since = h("input", { type: "number", min: 1000, max: 9999, value: draft.since, placeholder: "Optional", "aria-label": "Year it began" });
+        since.addEventListener("input", () => {
+          draft.since = since.value;
+        });
+        form.append(h("div", { class: "field-row" },
+          h("label", { class: "field" }, h("span", { class: "small muted" }, "Month"), month),
+          h("label", { class: "field" }, h("span", { class: "small muted" }, "Day"), dayOfMonth)),
+        h("div", { class: "field-row" },
+          h("label", { class: "field" }, h("span", { class: "small muted" }, "Kind"), occasion),
+          h("label", { class: "field" }, h("span", { class: "small muted" }, "Year born or begun"), since)));
+      } else if (isRoutine) {
         const days = h("div", { class: "chips", role: "group", "aria-label": "Weekdays" });
         for (const name of WEEKDAYS) {
           const chip = h("button", { type: "button", class: "chip", "aria-pressed": draft.days.includes(name) ? "true" : "false", "aria-label": name }, name.slice(0, 3));
@@ -751,9 +885,12 @@
         event.preventDefault();
         const extra = others.value.split(",").map((name) => name.trim().slice(0, LIMITS.name)).filter(Boolean);
         const who = [...draft.who.filter((key) => known.has(key)), ...extra].filter((key, index, all) => all.indexOf(key) === index).slice(0, LIMITS.who);
-        const entry = isRoutine
-          ? { kind: "routine", title: draft.title, time: draft.time, days: draft.days, who, note: draft.note }
-          : { kind: "event", title: draft.title, date: draft.date || null, day: draft.date ? null : draft.day || null, time: draft.time, who, note: draft.note, status: draft.status ?? "planned" };
+        const pad = (value) => String(value).padStart(2, "0");
+        const entry = isYearly
+          ? { kind: "yearly", title: draft.title, monthDay: `${pad(draft.month)}-${pad(draft.dayOfMonth)}`, since: draft.since ? Number(draft.since) : null, occasion: draft.occasion, who, note: draft.note }
+          : isRoutine
+            ? { kind: "routine", title: draft.title, time: draft.time, days: draft.days, who, note: draft.note }
+            : { kind: "event", title: draft.title, date: draft.date || null, day: draft.date ? null : draft.day || null, time: draft.time, who, note: draft.note, status: draft.status ?? "planned" };
         if (isRoutine && entry.days.length === 0) {
           this._error = "Pick at least one weekday.";
           this.renderStatus();
@@ -820,15 +957,17 @@
           ...this.entries("routine").filter((entry) => entry.days.includes(day.name)).map((entry) => ({ entry, routine: true })),
           ...this.entries("event").filter((entry) => entry.status !== "cancelled" && (entry.date ? entry.date === day.date : entry.day === day.name))
             .map((entry) => ({ entry, routine: false })),
-        ].sort((left, right) => timeSortKey(left.entry.time) - timeSortKey(right.entry.time));
+          ...this.entries("yearly").filter((entry) => day.date && entry.next?.date === day.date).map((entry) => ({ entry, yearly: true })),
+        ].sort((left, right) => (left.yearly ? -1 : timeSortKey(left.entry.time)) - (right.yearly ? -1 : timeSortKey(right.entry.time)));
         const column = h("section", { class: `card week-day${day.date && day.date === today ? " today" : ""}`, "aria-label": day.date ? formatDate(day.date) : day.name },
           h("p", { class: "day-label", style: "margin:0" }, day.date ? formatDate(day.date, { withYear: false, short: true }) : day.name));
         if (items.length === 0) column.append(h("p", { class: "small muted", style: "margin:0" }, "Nothing planned"));
-        for (const { entry, routine } of items) {
+        for (const { entry, routine, yearly } of items) {
           const names = (entry.who ?? []).map((key) => this.nameOf(key)).join(", ");
-          column.append(h("div", { class: `week-item small${routine ? " routine" : ""}` },
-            h("div", {}, h("strong", {}, entry.time ? `${entry.time} ` : ""), entry.title, entry.status === "done" ? " ✓" : ""),
-            names ? h("div", { class: "muted" }, names) : null));
+          const extra = yearly ? yearlyAge(entry, entry.next?.years) : names;
+          column.append(h("div", { class: `week-item small${routine ? " routine" : ""}${yearly ? " yearly" : ""}` },
+            h("div", {}, h("strong", {}, !yearly && entry.time ? `${entry.time} ` : ""), entry.title, entry.status === "done" ? " ✓" : ""),
+            extra ? h("div", { class: "muted" }, extra) : null));
         }
         grid.append(column);
       }

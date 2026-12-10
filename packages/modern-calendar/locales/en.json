@@ -6,12 +6,12 @@
   },
   "package": {
     "name": "Modern Calendar",
-    "description": "One calendar for your persona and the characters: the story date, plans, appointments and weekly routines, shared by the chats of a story. Reminds the model of what's coming up. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode."
+    "description": "One calendar for your persona and the characters: the story date, time, place and weather, plans, birthdays and weekly routines, shared by the chats of a story, all in one agent call. Takes the place of World State. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode."
   },
   "agents": {
     "modern-calendar": {
       "name": "Modern Calendar",
-      "description": "Keeps the story date, plans, appointments and weekly routines of your persona and the characters, and reminds the model of what's coming up."
+      "description": "Keeps the story date, time, place and weather, plans, birthdays and weekly routines of your persona and the characters, in one call. Takes the place of World State."
     }
   }
 }

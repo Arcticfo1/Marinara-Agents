@@ -1,39 +1,57 @@
 # Modern Calendar
 
-One calendar for your persona and the characters of a Roleplay chat. It keeps the story date and time, dated plans and appointments, and everyone's weekly routines, and tells the model what's coming up. Because everyone is in one calendar, the model can see when your persona and a character are both free, and plans line up.
+One calendar for your persona and the characters of a Roleplay chat. It keeps the story date and time, the place and weather, dated plans and appointments, birthdays and anniversaries, and everyone's weekly routines, and tells the model what's coming up. Because everyone is in one calendar, the model can see when your persona and a character are both free, and plans line up.
 
 ## Set up a chat
 
 1. Install **Modern Calendar** from **Agents**, then restart Marinara.
 2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Calendar**. Choose its connection.
-3. Open the tracker window. The **Modern Calendar** section shows the story time, what's coming up and the routines.
+3. Open the tracker window. The **Modern Calendar** section shows the story time and place, what's coming up, birthdays and anniversaries, and the routines.
 
-It needs no other tracker. If **World State** runs in the chat, the calendar reads its date and time as a hint.
+It needs no other tracker, and it can take the place of World State. See [Instead of World State](#instead-of-world-state).
 
 ## What it keeps
 
 | Part | What it is | Who writes it |
 | --- | --- | --- |
-| Story time | The story's date, or just the weekday, and the time of day. Each chat keeps its own. | The calendar, when the chat shows time passing. You can set it. |
+| Story time and place | The story's date, or just the weekday, the time of day, the location, the weather and the temperature. Each chat keeps its own. | The calendar, when the chat shows time passing or the scene moving. You can set them. |
 | Events | Plans, appointments, dates and deadlines on a day, with who takes part. | The calendar, once a plan is agreed. You can add, edit, mark done, lock and delete them. |
+| Birthdays and anniversaries | Dates that come back every year. With the year of birth or the year it began, the calendar shows the age or the number of years. | The calendar, when the chat mentions one. You can add, edit, lock and delete them. |
 | Routines | What someone usually does on certain weekdays, such as a work shift or a class. | The calendar, when the chat states a habit. You can add them, or import a character's Conversation schedule. |
 
 - **Lock** an entry to stop the calendar from changing it.
+- **Lock** any one of date, time, location, weather and temperature with the lock beside it. The calendar leaves that field alone and still updates the others. Locks belong to the chat they're set in.
 - The calendar never adds a plan someone only suggested. Your persona agrees to a plan only in your own messages.
 - Each reply's changes belong to it. Swiping to another reply, or deleting it, takes that reply's changes away, as Marinara's own trackers do. Your own edits stay.
 - **Week** opens a seven-day view from the story date, with everyone's routines and plans side by side.
 
+## Instead of World State
+
+The calendar keeps the same five fields as Marinara's **World State** tracker: date, time, location, weather and temperature. It updates them in the same agent call as the plans and routines, so you can remove World State from the chat and save its call.
+
+If the chat had World State, the calendar fills in a date, time or place it doesn't have yet from World State's last values, so the story keeps its place. Values the calendar already has are its own. While World State is still in the chat, the tracker window reminds you that it runs a call of its own.
+
+Without World State, a chat loses the things that read World State's fields:
+
+- World State's display of the date, time and weather in the chat. The calendar shows them in the tracker window instead;
+- World State's custom fields;
+- backgrounds pinned to a location, which change when World State's location changes.
+
+Keep World State in a chat that needs one of those. The calendar still works beside it, but both then keep the same fields with separate calls.
+
 ## Which chats share a calendar
 
-Marinara groups related chats of a story, such as branches and other chat files for the same characters. Those chats share one calendar, and each keeps its own story time. A chat outside any group has its own calendar. Separate stories never mix.
+Marinara groups related chats of a story, such as branches and other chat files for the same characters. Those chats share one calendar, and each keeps its own story time, place and locks. A chat outside any group has its own calendar. Separate stories never mix.
 
 ## What the model sees
 
 Each Roleplay turn, the calendar adds a short block to the prompt:
 
 - the story date and time;
+- the place and weather;
 - today's routines of your persona and the characters in the scene;
-- planned events for the next seven days, and plans without a date.
+- planned events for the next seven days, and plans without a date;
+- birthdays and anniversaries in the next two weeks.
 
 It also tells the model that only the people listed for a plan know about it, unless the story shows otherwise.
 
