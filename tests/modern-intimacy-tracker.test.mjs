@@ -22,6 +22,7 @@ import {
   personaRows,
   promptBlock,
   reconcileOverlay,
+  responsivenessAt,
   resolveChatState,
   resolveShared,
   resolveTurnBase,
@@ -85,7 +86,7 @@ test("with intimate mode off, the bar stops at the everyday ceiling and release 
     { people: { p2: { arousal: "surge", release: "normal" } } },
     { resolve },
   );
-  assert.equal(state.people[KEN].bar, 80);
+  assert.equal(state.people[KEN].bar, 70);
   assert.equal(summary.releases, 0);
   assert.match(state.notes[0], /intimate mode is off/);
 });
@@ -100,12 +101,12 @@ test("a release needs On the edge and no refractory, then drops the bar, starts 
   assert.equal(early.summary.releases, 0);
   const done = applyAgentResult(
     start,
-    { people: { p2: { arousal: "strong", release: "intense" } }, exertion: "high" },
+    { people: { p2: { arousal: "surge", release: "intense" } }, exertion: "high" },
     { resolve, profiles },
   );
   const ken = done.state.people[KEN];
   assert.equal(done.summary.releases, 1);
-  assert.equal(ken.bar, 52.5);
+  assert.equal(ken.bar, 57.5);
   assert.equal(ken.refractoryLeft, 30);
   assert.equal(ken.fatigue, 37.5);
   assert.deepEqual(
@@ -135,7 +136,7 @@ test("ending the scene marks anyone left on the edge as unfinished, cuts the bar
   assert.equal(state.mode, false);
   assert.equal(state.position, null);
   assert.equal(state.people[AVA].unfinished, true);
-  assert.equal(state.people[AVA].bar, 80);
+  assert.equal(state.people[AVA].bar, 70);
   assert.equal(state.people[KEN].unfinished, false);
   assert.equal(shared.intimate.set.length, 3);
   assert.equal(shared.intimate.set[0].note, "on the sofa");
@@ -622,7 +623,7 @@ test("each reply records whether arousal is rising, steady or cooling", () => {
     { resolve },
   ).state;
   assert.equal(up.people[KEN].trend, "rising");
-  const flat = applyAgentResult(advanceState(up, { roster }).state, {}, { resolve }).state;
+  const flat = applyAgentResult(advanceState({ ...up, mode: true }, { roster }).state, {}, { resolve }).state;
   assert.equal(flat.people[KEN].trend, "steady");
   const down = applyAgentResult(
     advanceState(flat, { roster }).state,
@@ -656,4 +657,79 @@ test("how someone shows it must come from the list", () => {
   assert.throws(() => normalizeProfile({ expression: "loud" }, { strict: true }), /how they show it/);
   assert.equal(normalizeProfile({ expression: "loud" }).expression, "");
   assert.equal(normalizeProfile({ expression: "bold", expressionNote: "  grins  " }).expressionNote, "grins");
+});
+
+test("high on the bar, everyday touch barely moves it; past the release threshold only sexual contact does", () => {
+  const at = (bar) => ({ ...emptyPerson("Ken"), bar });
+  assert.equal(changePoints("moderate", DEFAULT_PROFILE, at(40)), 8);
+  assert.equal(changePoints("slight", DEFAULT_PROFILE, at(80)), 0);
+  assert.equal(changePoints("moderate", DEFAULT_PROFILE, at(80)), 2);
+  assert.equal(changePoints("strong", DEFAULT_PROFILE, at(80)), 7.5);
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(80)), 25);
+  assert.equal(changePoints("moderate", DEFAULT_PROFILE, at(110)), 0);
+  assert.equal(changePoints("strong", DEFAULT_PROFILE, at(110)), 3.8);
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(110)), 25);
+  assert.equal(changePoints("drop", DEFAULT_PROFILE, at(110)), -8);
+  // Outside a scene a surge counts as strong, taper included.
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(66), { modeOn: false }), 7.5);
+});
+
+test("warm-up speed applies low on the bar, build-up speed from Heated, blended between", () => {
+  const profile = { ...DEFAULT_PROFILE, responsiveness: 0.5, responsivenessHigh: 2 };
+  assert.equal(responsivenessAt(profile, 10), 0.5);
+  assert.equal(responsivenessAt(profile, 20), 0.5);
+  assert.equal(responsivenessAt(profile, 42.5), 1.25);
+  assert.equal(responsivenessAt(profile, 65), 2);
+  assert.equal(changePoints("moderate", profile, { ...emptyPerson("Ken"), bar: 10 }), 4);
+  assert.equal(changePoints("strong", profile, { ...emptyPerson("Ken"), bar: 70 }), 15);
+  // A profile saved with one speed keeps it for both.
+  assert.equal(normalizeProfile({ responsiveness: 1.5 }).responsivenessHigh, 1.5);
+  assert.equal(normalizeProfile({ responsiveness: 1.5, responsivenessHigh: 0.5 }).responsivenessHigh, 0.5);
+  assert.equal(DEFAULT_PROFILE.everydayCeiling, 70);
+});
+
+test("outside a scene a quiet reply eases the bar back toward baseline", () => {
+  const start = stateWith({ [AVA]: { bar: 50, stage: 2 }, [KEN]: { bar: 50, stage: 2, unfinished: true } });
+  const quiet = applyAgentResult(start, {}, { resolve }).state;
+  assert.equal(quiet.people[AVA].bar, 48);
+  assert.equal(quiet.people[KEN].bar, 49);
+  const flirty = applyAgentResult(
+    start,
+    { people: { p1: { arousal: "slight" }, p2: { arousal: "none" } } },
+    { resolve },
+  ).state;
+  assert.equal(flirty.people[AVA].bar, 53);
+  assert.equal(flirty.people[KEN].bar, 49);
+  const scene = applyAgentResult({ ...start, mode: true }, {}, { resolve }).state;
+  assert.equal(scene.people[AVA].bar, 50);
+});
+
+test("refs the agent writes inside its text become names", () => {
+  const start = stateWith({ [AVA]: { bar: 50, stage: 2 }, [KEN]: { bar: 50, stage: 2 } }, { mode: true });
+  const { state } = applyAgentResult(
+    start,
+    {
+      position: {
+        label: "p1 in p2's lap",
+        placement: { p1: "facing p2", p2: "behind P1" },
+        contacts: [{ a: "p1", partA: "hand", b: "p2", partB: "hair" }],
+      },
+      people: { p1: { clothing: [{ item: "blouse", state: "off", where: "on p2's chair" }] } },
+    },
+    { resolve },
+  );
+  assert.equal(state.position.label, "Ava in Ken's lap");
+  assert.deepEqual(state.position.placement, { [AVA]: "facing Ken", [KEN]: "behind Ava" });
+  assert.equal(state.people[AVA].overlay[0].where, "on Ken's chair");
+});
+
+test("the release rule is sent in full only once someone is On the edge", () => {
+  const calm = stateWith(
+    { [AVA]: { bar: 70, stage: 3 }, [KEN]: { bar: 40, stage: 2 } },
+    { mode: true, participants: [AVA, KEN] },
+  );
+  assert.match(promptBlock(calm), /No one is close to release yet\./);
+  assert.doesNotMatch(promptBlock(calm), /never automatic/);
+  const edge = { ...calm, people: { ...calm.people, [AVA]: { ...calm.people[AVA], bar: 105, stage: 4 } } };
+  assert.match(promptBlock(edge), /never automatic/);
 });

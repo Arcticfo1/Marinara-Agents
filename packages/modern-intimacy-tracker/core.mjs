@@ -93,6 +93,16 @@ export const CHANGES = Object.freeze({
   strong: 15,
   surge: 25,
 });
+/**
+ * How much of a gain counts once the bar is high, by word. From Heated up, everyday touch barely moves it; past the
+ * release threshold only sexual contact does. Below Heated every word counts in full.
+ */
+export const TAPER = Object.freeze({
+  heated: Object.freeze({ slight: 0, moderate: 0.25, strong: 0.5, surge: 1 }),
+  edge: Object.freeze({ slight: 0, moderate: 0, strong: 0.25, surge: 1 }),
+});
+/** Points a quiet reply (no arousal word) takes off outside a scene, toward the baseline. */
+export const QUIET_COOL = 2;
 export const INTENSITY = Object.freeze({ light: 0.5, normal: 1, intense: 1.5 });
 export const EXERTION = Object.freeze({ low: 0.75, normal: 1, high: 1.25 });
 export const OVERLAY_STATES = Object.freeze(["off", "open", "pushed aside", "half off"]);
@@ -105,7 +115,8 @@ export const FIELD_SHOW = Object.freeze(["mode", "always"]);
 export const PROFILE_FIELDS = Object.freeze({
   baseline: { min: 0, max: 100, def: 10 },
   responsiveness: { min: 0.1, max: 3, def: 1 },
-  everydayCeiling: { min: 0, max: BAR_MAX, def: 80 },
+  responsivenessHigh: { min: 0.1, max: 3, def: 1 },
+  everydayCeiling: { min: 0, max: BAR_MAX, def: 70 },
   releaseThreshold: { min: 1, max: BAR_MAX, def: 100 },
   cantHold: { min: 1, max: BAR_MAX, def: 150 },
   releaseDrop: { min: 0, max: 100, def: 70 },
@@ -313,6 +324,10 @@ export function normalizeProfile(raw, { strict = false } = {}) {
     else if (strict) fail(`${profileLabel(key)} must be between ${min} and ${max}.`);
     else profile[key] = def;
   }
+  // Profiles saved before the two speeds existed had one responsiveness; it covers both until set apart.
+  if (input.responsivenessHigh === undefined || input.responsivenessHigh === null || input.responsivenessHigh === "") {
+    profile.responsivenessHigh = profile.responsiveness;
+  }
   const ordered =
     profile.baseline < profile.everydayCeiling &&
     profile.everydayCeiling <= profile.releaseThreshold &&
@@ -335,7 +350,8 @@ export function normalizeProfile(raw, { strict = false } = {}) {
 function profileLabel(key) {
   return {
     baseline: "Baseline",
-    responsiveness: "Responsiveness",
+    responsiveness: "Warm-up speed",
+    responsivenessHigh: "Build-up speed",
     everydayCeiling: "Everyday ceiling",
     releaseThreshold: "Release threshold",
     cantHold: "Can't-hold point",
@@ -352,7 +368,8 @@ export const profileOf = (profiles, key) => (isRecord(profiles?.[key]) ? normali
 export function temperament(profile) {
   const words = [];
   words.push(profile.baseline < 8 ? "rarely interested unprompted" : profile.baseline < 20 ? "sometimes interested unprompted" : "often interested unprompted");
-  words.push(profile.responsiveness < 0.8 ? "slow to heat up once things start" : profile.responsiveness > 1.25 ? "quick to heat up once things start" : "heats up at an ordinary pace");
+  words.push(profile.responsiveness < 0.8 ? "slow to warm up" : profile.responsiveness > 1.25 ? "quick to warm up" : "warms up at an ordinary pace");
+  words.push(profile.responsivenessHigh < 0.8 ? "slow to build once heated" : profile.responsivenessHigh > 1.25 ? "quick to build once heated" : "builds at an ordinary pace once heated");
   words.push(profile.refractoryMinutes < 2 ? "ready again almost at once after release" : profile.refractoryMinutes <= 30 ? "needs a short break after release" : "needs a long break after release");
   return words;
 }
@@ -885,15 +902,34 @@ export function passTime(person, profile, minutes, modeOn) {
 }
 
 /**
- * Points for an arousal change word, after the person's responsiveness, refractory and fatigue. Outside intimate
- * mode a gain is at most "strong": flirting alone never surges.
+ * The person's speed at a point on the bar: the warm-up speed up to Interested, the build-up speed from Heated, and a
+ * straight blend between the two in the middle.
+ */
+export function responsivenessAt(profile, bar) {
+  const bounds = arousalBounds(profile);
+  const low = bounds[1];
+  const high = bounds[3];
+  const share = high > low ? clamp((bar - low) / (high - low), 0, 1) : 1;
+  return profile.responsiveness + (profile.responsivenessHigh - profile.responsiveness) * share;
+}
+
+/**
+ * Points for an arousal change word, after the taper near the top, the person's speed at that point, refractory and
+ * fatigue. Outside intimate mode a gain is at most "strong": flirting alone never surges.
  */
 export function changePoints(word, profile, person, { modeOn = true } = {}) {
-  let points = CHANGES[typeof word === "string" ? word.trim().toLowerCase() : ""];
+  let key = typeof word === "string" ? word.trim().toLowerCase() : "";
+  let points = CHANGES[key];
   if (!finite(points)) return 0;
   if (points <= 0) return points;
-  if (!modeOn) points = Math.min(points, CHANGES.strong);
-  let gain = points * profile.responsiveness;
+  if (!modeOn && points > CHANGES.strong) {
+    points = CHANGES.strong;
+    key = "strong";
+  }
+  const bar = finite(person.bar) ? person.bar : profile.baseline;
+  const zone = bar >= profile.releaseThreshold ? TAPER.edge : bar >= arousalBounds(profile)[3] ? TAPER.heated : null;
+  if (zone) points *= zone[key] ?? 1;
+  let gain = points * responsivenessAt(profile, bar);
   if (person.refractoryLeft > 0) gain *= 0.25;
   if (person.fatigueStage >= SPENT_STAGE) gain *= 0.5;
   return round(gain);
@@ -1005,6 +1041,15 @@ export function advanceState(previous, { roster = [], clock = null, profiles = {
   return { state, minutes };
 }
 
+function namedPosition(position, named) {
+  if (!position) return position;
+  return {
+    label: named(position.label),
+    placement: Object.fromEntries(Object.entries(position.placement).map(([key, text]) => [key, named(text)])),
+    contacts: position.contacts.map((contact) => ({ ...contact, partA: named(contact.partA), partB: named(contact.partB) })),
+  };
+}
+
 /**
  * Apply an agent result to a state already brought up to this reply. `resolve` turns a ref or a name into a person
  * key. Returns the new state, the shared changes (supplies, last intimate) and a summary for diagnostics.
@@ -1015,6 +1060,14 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
   const shared = { supplies: { add: [], update: [], remove: [] }, intimate: { set: [] } };
   const summary = { mode: null, people: 0, releases: 0, ignored: [], position: false, supplies: 0, custom: 0 };
   const update = isRecord(result?.updates) ? result.updates : isRecord(result) ? result : {};
+  // The agent sometimes writes refs ("facing p2") inside its own text; the main model knows people by name.
+  const named = (text) =>
+    typeof text === "string"
+      ? text.replace(/\bp(\d{1,2})\b/giu, (ref) => {
+          const key = resolve(ref.toLowerCase());
+          return (key && state.people[key]?.name) || ref;
+        })
+      : text;
 
   // Intimate mode first, so the rest of the reply is read in the right mode.
   if (update.mode === "on" && !state.mode) {
@@ -1030,7 +1083,7 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
 
   // The position comes before the people, so a release this reply knows who it was with.
   if (state.mode && !state.positionLocked && update.position !== undefined) {
-    const position = update.position === null ? null : normalizePosition(update.position, resolve);
+    const position = update.position === null ? null : namedPosition(normalizePosition(update.position, resolve), named);
     if (JSON.stringify(position) !== JSON.stringify(state.position)) {
       state.position = position;
       summary.position = true;
@@ -1044,9 +1097,12 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
 
   const exertion = EXERTION[update.exertion] ?? 1;
   const people = isRecord(update.people) ? update.people : {};
+  const worded = new Set();
   for (const [who, change] of Object.entries(people)) {
     const key = resolve(who);
     if (!key || !isRecord(change)) continue;
+    const word = typeof change.arousal === "string" ? change.arousal.trim().toLowerCase() : "";
+    if (word && word !== "none" && finite(CHANGES[word])) worded.add(key);
     const profile = profileOf(profiles, key);
     if (!profile.tracked) continue;
     let person = state.people[key] ?? emptyPerson(who);
@@ -1100,7 +1156,7 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
     }
 
     if (Array.isArray(change.clothing) && !person.locks.overlay) {
-      const overlay = normalizeOverlay(change.clothing);
+      const overlay = normalizeOverlay(change.clothing).map((entry) => ({ ...entry, item: named(entry.item), where: named(entry.where) }));
       // Outside a scene the overlay can only be cleared (dressed again), never grown.
       if (state.mode || overlay.length === 0) {
         if (JSON.stringify(overlay) !== JSON.stringify(person.overlay)) {
@@ -1118,6 +1174,19 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
   }
 
   summary.custom += setCustomValues(state.custom, update.custom, fields, "scene", { agentOnly: true });
+
+  // Outside a scene, a reply with nothing charged in it for someone lets their bar ease back toward the baseline.
+  if (!state.mode) {
+    for (const [key, person] of Object.entries(state.people)) {
+      const profile = profileOf(profiles, key);
+      if (worded.has(key) || !person.present || !profile.tracked || person.locks.bar || !finite(person.bar)) continue;
+      const step = QUIET_COOL * (person.unfinished ? 0.5 : 1);
+      const bar = person.bar > profile.baseline
+        ? Math.max(profile.baseline, person.bar - step)
+        : Math.min(profile.baseline, person.bar + step);
+      if (bar !== person.bar) state.people[key] = settle({ ...person, bar }, profile, state.mode);
+    }
+  }
 
   if (state.mode && isRecord(update.supplies)) {
     const known = new Set(supplyIds);
@@ -1418,7 +1487,12 @@ export function promptBlock(state, { profiles = {}, fields = [], supplies = [], 
     const person = state.people[key];
     if (person) lines.push(`- ${describe(key, person, { full: true })}`);
   }
-  lines.push("Release is possible only for someone On the edge or past it, and only when the story gets there; it is never automatic, and someone in afterglow can't reach it yet. Can't hold back means release comes in the next reply unless the story stops it.");
+  const nearRelease = sceneKeys.some((key) => (state.people[key]?.stage ?? 0) >= EDGE_STAGE);
+  lines.push(
+    nearRelease
+      ? "Release is possible for someone On the edge when the story gets there; it is never automatic, and afterglow blocks it. Can't hold back means release in the next reply unless the story stops it."
+      : "No one is close to release yet.",
+  );
   const here = supplies.filter((supply) => supply.quantity.toLowerCase() !== "out" && supply.quantity !== "0").slice(0, LIMITS.promptSupplies);
   if (here.length) lines.push(`Supplies: ${here.map((supply) => `${supply.item}${supply.quantity ? ` (${supply.quantity})` : ""}${supply.holder ? `, ${supply.holder}` : ""}`).join("; ")}.`);
   if (includeIntimate) {

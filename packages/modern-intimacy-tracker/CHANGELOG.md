@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 — 2026-12-14
+
+- Gains shrink near the top of the bar. From Heated, everyday touch barely moves it; past the release threshold only sexual contact does. Someone who starts a scene Heated no longer reaches the edge on the way to the bedroom.
+- Responsiveness is now two settings: **Warm-up speed**, for calm to interested, and **Build-up speed**, from Heated up, blended in between. Both apply all the time, not only in a scene. A profile saved earlier uses its one value for both.
+- Outside a scene, a reply with no change for someone lets their bar cool 2 points toward their baseline, so it no longer sits at the everyday ceiling.
+- The default everyday ceiling is now 70. A profile you saved keeps its own.
+- The prompt names people where the tracker had written "p1" or "p2", and gives the full release rule only once someone is On the edge.
+
 ## 0.1.2 — 2026-12-14
 
 - Rerunning the trackers on a reply no longer adds the same arousal change a second time. A rerun now starts from the state before that reply, so it replaces what the tracker wrote, supplies and last intimate included.

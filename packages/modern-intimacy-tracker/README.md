@@ -68,11 +68,14 @@ The middle stages move with the person's release threshold.
   | drop | the moment cools, or ordinary talk with nothing charged | −8 |
   | drop a lot | an interruption, awkwardness, pain, fear, bad news | −20 |
 
-  Gains are multiplied by the person's responsiveness. With intimate mode off, a gain is never more than strong.
+  Gains are multiplied by the person's speed (see **Profiles**). With intimate mode off, a gain is never more than strong.
+- **Gains shrink near the top.** Below Heated every word counts in full. From Heated up to the release threshold, slight counts for nothing, moderate for a quarter, strong for half and surge in full. Past the release threshold, only strong (a quarter) and surge push it further. Talk and walking to the bedroom can make someone Heated, but reaching the edge takes sexual contact.
+- **Quiet replies cool it.** Outside a scene, a reply with no change for someone moves their bar 2 points back toward their baseline, 1 while they're unfinished.
 - **The model sees what a stage means and where it's heading.** Each line has the stage, whether it's rising or cooling, a short meaning such as "wants it badly; hard to think of much else", and, outside a scene, how the person shows it.
 - **Afterglow** shows while refractory runs. Release can't happen then, and arousal builds at a quarter of the speed. End it early with the × on its chip.
 - **Unfinished** marks someone left on the edge. Their bar falls back at half speed until it's near their baseline. Toggle it on the card.
-- Outside a scene, the bar drifts back toward the person's baseline as story time passes.
+- Outside a scene, the bar also drifts back toward the person's baseline as story time passes.
+- **The release rule is sent only when it matters.** Until someone is On the edge, the scene block just says no one is close to release yet.
 
 ## Profiles
 
@@ -81,8 +84,9 @@ Open **Profile** on a card to set how that person responds. A profile is shared 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | Baseline | Where the bar rests. Higher means more often interested unprompted. | 10 |
-| Responsiveness | How fast arousal builds once things start. | ×1 |
-| Everyday ceiling | The hard cap while intimate mode is off. | 80 |
+| Warm-up speed | How fast arousal builds from calm to interested, in a scene or not. | ×1 |
+| Build-up speed | How fast it builds from Heated up. Between interested and heated the two speeds blend, so you can make someone slow to get interested but quick once they are, or the other way round. | ×1 |
+| Everyday ceiling | The hard cap while intimate mode is off. | 70 |
 | Release threshold | Release is possible from here, never automatic. | 100 |
 | Can't-hold point | Past this, the next reply practically requires release. | 150 |
 | Post-release drop | The share of the bar lost at release. | 70% |

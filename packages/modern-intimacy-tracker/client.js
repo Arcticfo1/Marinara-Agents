@@ -24,7 +24,8 @@
   };
   const PROFILE_INPUTS = [
     { key: "baseline", label: "Baseline", min: 0, max: 100, step: 1, help: "Where the bar rests. Higher means more often interested unprompted." },
-    { key: "responsiveness", label: "Responsiveness", min: 0.1, max: 3, step: 0.05, help: "How fast arousal builds once things start (×)." },
+    { key: "responsiveness", label: "Warm-up speed", min: 0.1, max: 3, step: 0.05, help: "How fast arousal builds from calm to interested (×). Applies all the time." },
+    { key: "responsivenessHigh", label: "Build-up speed", min: 0.1, max: 3, step: 0.05, help: "How fast it builds once heated (×). Blends in between interested and heated." },
     { key: "everydayCeiling", label: "Everyday ceiling", min: 0, max: BAR_MAX, step: 1, help: "Hard cap while intimate mode is off." },
     { key: "releaseThreshold", label: "Release threshold", min: 1, max: BAR_MAX, step: 1, help: "From here release is possible, never automatic." },
     { key: "cantHold", label: "Can't-hold point", min: 1, max: BAR_MAX, step: 1, help: "Past this, the next reply practically requires release." },
