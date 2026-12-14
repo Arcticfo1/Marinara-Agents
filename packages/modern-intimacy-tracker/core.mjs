@@ -1,0 +1,1371 @@
+// Pure logic for Modern Intimacy Tracker. No Engine imports, so it can be tested with plain Node.
+//
+// Two layers:
+// - Per chat: one document per chat holds a scene state per reply, keyed "<messageId>:<swipeIndex>" of an assistant
+//   message, or "base" before the first reply. The current state is the newest reply on the visible path that has a
+//   saved state, so a new swipe starts from the reply before it, as Marinara's own trackers do. Intimate mode,
+//   position, clothing overlay, arousal bar, refractory, fatigue and the unfinished flag live here.
+// - Shared: one document for every chat holds the character profiles, the custom field definitions, supplies and
+//   last-intimate entries. A chat group can keep its supplies and last-intimate entries apart in a document of its own.
+//   Each supply or last-intimate change made by the agent keeps the reply it came from, and counts only while that
+//   reply's swipe is on screen in its chat, so a swipe takes it away like everything else.
+//
+// The model never sees numbers. The agent reports changes from a fixed list of words, the package turns them into
+// points, and the main prompt gets named stages. Stage changes use hysteresis so a value hovering at a boundary
+// doesn't flip the stage every turn.
+
+export const PACKAGE_ID = "modern-intimacy-tracker";
+export const CHAT_KIND = "modern-intimacy-tracker-chat";
+export const SHARED_KIND = "modern-intimacy-tracker-shared";
+export const SCHEMA_VERSION = 1;
+export const BASE_ANCHOR = "base";
+
+export const BAR_MAX = 150;
+export const FATIGUE_MAX = 100;
+export const HYSTERESIS = 4;
+/** Points per story hour the bar drifts back toward baseline while intimate mode is off. */
+export const DRIFT_PER_HOUR = 10;
+/** Story minutes counted for a reply when the clock didn't move. */
+export const REPLY_MINUTES = 2;
+/** Story minutes counted for a reply when there is no clock at all. */
+export const NO_CLOCK_MINUTES = 5;
+const MAX_ELAPSED = 60 * 24 * 30;
+
+export const LIMITS = Object.freeze({
+  anchors: 400,
+  name: 60,
+  overlay: 12,
+  item: 60,
+  where: 60,
+  positionLabel: 80,
+  placement: 160,
+  contacts: 8,
+  part: 40,
+  notes: 4,
+  note: 200,
+  supplies: 60,
+  quantity: 24,
+  holder: 60,
+  intimate: 200,
+  versions: 6,
+  fields: 12,
+  fieldName: 40,
+  fieldHint: 160,
+  fieldText: 200,
+  clockLabel: 80,
+  promptIntimate: 4,
+  promptSupplies: 8,
+});
+
+export const AROUSAL_STAGES = Object.freeze(["Calm", "Interested", "Aroused", "Heated", "On the edge", "Can't hold back"]);
+export const EDGE_STAGE = 4;
+export const FATIGUE_STAGES = Object.freeze(["Fresh", "Tired", "Spent", "Exhausted"]);
+const FATIGUE_BOUNDS = [0, 30, 60, 85];
+export const SPENT_STAGE = 2;
+
+/** The words the agent may use for a change in arousal, and the points each one is worth. */
+export const CHANGES = Object.freeze({
+  "drop a lot": -20,
+  drop: -8,
+  none: 0,
+  slight: 3,
+  moderate: 8,
+  strong: 15,
+  surge: 25,
+});
+export const INTENSITY = Object.freeze({ light: 0.5, normal: 1, intense: 1.5 });
+export const EXERTION = Object.freeze({ low: 0.75, normal: 1, high: 1.25 });
+export const OVERLAY_STATES = Object.freeze(["off", "open", "pushed aside", "half off"]);
+export const AGENT_MODES = Object.freeze(["ask", "auto", "manual"]);
+export const FIELD_TYPES = Object.freeze(["text", "number", "bool"]);
+export const FIELD_SCOPES = Object.freeze(["scene", "person"]);
+export const FIELD_SHOW = Object.freeze(["mode", "always"]);
+
+/** A character's profile: set by the author, shared across every chat, never changed by the agent. */
+export const PROFILE_FIELDS = Object.freeze({
+  baseline: { min: 0, max: 100, def: 10 },
+  responsiveness: { min: 0.1, max: 3, def: 1 },
+  everydayCeiling: { min: 0, max: BAR_MAX, def: 80 },
+  releaseThreshold: { min: 1, max: BAR_MAX, def: 100 },
+  cantHold: { min: 1, max: BAR_MAX, def: 150 },
+  releaseDrop: { min: 0, max: 100, def: 70 },
+  refractoryMinutes: { min: 0, max: 1440, def: 20 },
+  fatiguePerRelease: { min: 0, max: 100, def: 20 },
+  fatigueRecovery: { min: 0, max: 100, def: 10 },
+});
+export const DEFAULT_PROFILE = Object.freeze({
+  tracked: true,
+  ...Object.fromEntries(Object.entries(PROFILE_FIELDS).map(([key, { def }]) => [key, def])),
+});
+
+const PERSON_KEY = /^(persona|char|npc):[A-Za-z0-9_-]{1,128}$/u;
+const FIELD_ID = /^f-[a-z0-9]{4,24}$/u;
+const SUPPLY_ID = /^s-[a-z0-9]{4,24}$/u;
+const INTIMATE_KEY = /^(person:[^|]+|pair:[^|]+\|[^|]+)$/u;
+
+export class IntimacyError extends Error {
+  constructor(message, { code = "invalid_intimacy_state", statusCode = 400 } = {}) {
+    super(message);
+    this.name = "IntimacyError";
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+const fail = (message, options) => {
+  throw new IntimacyError(message, options);
+};
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const clean = (value, max) => (typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, max) : "");
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const round = (value) => Math.round(value * 10) / 10;
+const finite = (value) => typeof value === "number" && Number.isFinite(value);
+
+export const newId = (prefix) => `${prefix}-${Math.random().toString(36).slice(2, 10).padEnd(8, "0")}`;
+export const isPersonKey = (value) => typeof value === "string" && PERSON_KEY.test(value);
+
+/** A stable key for someone who has no card, such as an NPC the Character Tracker made up. */
+export function npcKey(name) {
+  const slug = clean(name, LIMITS.name)
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 60);
+  return `npc:${slug || "someone"}`;
+}
+
+export const pairKey = (a, b) => `pair:${[a, b].sort().join("|")}`;
+
+// ── Anchors ──
+
+export function anchorKey(messageId, swipeIndex) {
+  if (typeof messageId !== "string" || !messageId) return BASE_ANCHOR;
+  const swipe = Number.isInteger(swipeIndex) && swipeIndex >= 0 ? swipeIndex : 0;
+  return `${messageId}:${swipe}`;
+}
+
+/** The anchor a write lands on now: the newest assistant message's active swipe, or "base". */
+export function currentAnchor(messages) {
+  for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "assistant") return anchorKey(message.id, message.activeSwipeIndex);
+  }
+  return BASE_ANCHOR;
+}
+
+/** The newest saved value on the visible path, with the anchor it came from. Works for any anchored map. */
+export function resolveAnchored(states, messages) {
+  const map = isRecord(states) ? states : {};
+  for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== "assistant") continue;
+    const key = anchorKey(message.id, message.activeSwipeIndex);
+    if (isRecord(map[key])) return { anchor: key, value: map[key] };
+  }
+  if (isRecord(map[BASE_ANCHOR])) return { anchor: BASE_ANCHOR, value: map[BASE_ANCHOR] };
+  return { anchor: null, value: null };
+}
+
+/** The reply an agent run belongs to, for versioned shared changes. */
+export function currentSource(chatId, messages) {
+  for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "assistant" && typeof message.id === "string") {
+      return { chatId, messageId: message.id, swipe: Number.isInteger(message.activeSwipeIndex) ? message.activeSwipeIndex : 0 };
+    }
+  }
+  return null;
+}
+
+/** The chat's messages as id → active swipe. */
+export function messageIndex(messages) {
+  const index = new Map();
+  for (const message of messages ?? []) {
+    if (typeof message?.id === "string") index.set(message.id, Number.isInteger(message.activeSwipeIndex) ? message.activeSwipeIndex : 0);
+  }
+  return index;
+}
+
+// ── Story time ──
+
+/** Minutes after midnight for "07:30", "7pm", "evening"; null when the text names no time of day. */
+export function timeOfDay(time) {
+  const text = clean(time, 40).toLowerCase();
+  if (!text) return null;
+  const clock = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/u.exec(text);
+  if (clock) {
+    let hours = Number(clock[1]);
+    const minutes = Number(clock[2] ?? 0);
+    if (clock[3] === "pm" && hours < 12) hours += 12;
+    if (clock[3] === "am" && hours === 12) hours = 0;
+    if (hours < 24 && minutes < 60 && (clock[2] !== undefined || clock[3])) return hours * 60 + minutes;
+  }
+  const words = [["early morning", 360], ["midnight", 0], ["morning", 480], ["noon", 720], ["midday", 720],
+    ["lunch", 750], ["afternoon", 870], ["evening", 1080], ["dinner", 1140], ["night", 1260]];
+  for (const [word, minutes] of words) if (text.includes(word)) return minutes;
+  return null;
+}
+
+const ISO_DATE = /(\d{4})-(\d{2})-(\d{2})/u;
+
+/** Days since 1970 for a date in the text: an ISO date, or anything Date can read that names a year. */
+export function dayNumber(text) {
+  const value = clean(text, 80);
+  if (!value) return null;
+  const iso = ISO_DATE.exec(value);
+  let date = null;
+  if (iso) date = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
+  else if (/\b\d{4}\b/u.test(value)) {
+    const parsed = Date.parse(`${value.replace(/^[A-Za-z]+day,?\s*/u, "")} UTC`);
+    if (Number.isFinite(parsed)) date = new Date(parsed);
+  }
+  if (!date || !Number.isFinite(date.getTime())) return null;
+  return Math.floor(date.getTime() / 86_400_000);
+}
+
+/** A story clock reading: absolute minutes when the date is known, the time of day, and a label for display. */
+export function clockFrom(input) {
+  if (!isRecord(input)) return null;
+  const day = dayNumber(input.date);
+  const tod = timeOfDay(input.time);
+  const label = clean([clean(input.label ?? input.date, 40), clean(input.time, 30)].filter(Boolean).join(", "), LIMITS.clockLabel);
+  if (day === null && tod === null && !label) return null;
+  return { abs: day === null ? null : day * 1440 + (tod ?? 720), tod, label };
+}
+
+function normalizeClock(raw) {
+  if (!isRecord(raw)) return null;
+  const abs = finite(raw.abs) ? raw.abs : null;
+  const tod = finite(raw.tod) ? clamp(Math.round(raw.tod), 0, 1439) : null;
+  const label = clean(raw.label, LIMITS.clockLabel);
+  return abs === null && tod === null && !label ? null : { abs, tod, label };
+}
+
+/** Story minutes between two readings. A reply that didn't move the clock still counts a couple of minutes. */
+export function elapsedMinutes(previous, next) {
+  let minutes = null;
+  if (previous?.abs != null && next?.abs != null) minutes = next.abs - previous.abs;
+  else if (previous?.tod != null && next?.tod != null) minutes = (next.tod - previous.tod + 1440) % 1440;
+  if (minutes === null) return previous || next ? REPLY_MINUTES : NO_CLOCK_MINUTES;
+  return clamp(Math.max(minutes, REPLY_MINUTES), 0, MAX_ELAPSED);
+}
+
+/** "just now", "40 min ago", "5 hours ago", "3 days ago". */
+export function agoLabel(minutes) {
+  if (!finite(minutes) || minutes < 0) return "";
+  if (minutes < 5) return "just now";
+  if (minutes < 60) return `${Math.round(minutes)} min ago`;
+  const hours = minutes / 60;
+  if (hours < 24) return `${Math.round(hours)} hour${Math.round(hours) === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
+/** "45 s", "12 min", "1 h 5 min". */
+export function durationLabel(minutes) {
+  if (!finite(minutes) || minutes <= 0) return "";
+  if (minutes < 1) return `${Math.max(1, Math.round(minutes * 60))} s`;
+  if (minutes < 60) return `${Math.round(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = Math.round(minutes - hours * 60);
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
+// ── Profiles ──
+
+/**
+ * Check a profile. `strict` (author input) fails on a bad value; otherwise a stored profile is repaired from the
+ * defaults so an old or hand-edited document never breaks the tracker.
+ */
+export function normalizeProfile(raw, { strict = false } = {}) {
+  const input = isRecord(raw) ? raw : {};
+  const profile = { tracked: input.tracked !== false };
+  for (const [key, { min, max, def }] of Object.entries(PROFILE_FIELDS)) {
+    const value = input[key];
+    if (value === undefined || value === null || value === "") profile[key] = def;
+    else if (finite(Number(value)) && Number(value) >= min && Number(value) <= max) profile[key] = Number(value);
+    else if (strict) fail(`${profileLabel(key)} must be between ${min} and ${max}.`);
+    else profile[key] = def;
+  }
+  const ordered =
+    profile.baseline < profile.everydayCeiling &&
+    profile.everydayCeiling <= profile.releaseThreshold &&
+    profile.releaseThreshold < profile.cantHold;
+  if (!ordered) {
+    if (strict) fail("Keep the order: baseline below the everyday ceiling, the ceiling at or below the release threshold, and the release threshold below the can't-hold point.");
+    return { ...DEFAULT_PROFILE, tracked: profile.tracked };
+  }
+  const name = clean(input.name, LIMITS.name);
+  if (name) profile.name = name;
+  return profile;
+}
+
+function profileLabel(key) {
+  return {
+    baseline: "Baseline",
+    responsiveness: "Responsiveness",
+    everydayCeiling: "Everyday ceiling",
+    releaseThreshold: "Release threshold",
+    cantHold: "Can't-hold point",
+    releaseDrop: "Post-release drop",
+    refractoryMinutes: "Refractory",
+    fatiguePerRelease: "Fatigue per release",
+    fatigueRecovery: "Fatigue recovery",
+  }[key] ?? key;
+}
+
+export const profileOf = (profiles, key) => (isRecord(profiles?.[key]) ? normalizeProfile(profiles[key]) : { ...DEFAULT_PROFILE });
+
+/** The profile in words, for the agent. No numbers. */
+export function temperament(profile) {
+  const words = [];
+  words.push(profile.baseline < 8 ? "rarely interested unprompted" : profile.baseline < 20 ? "sometimes interested unprompted" : "often interested unprompted");
+  words.push(profile.responsiveness < 0.8 ? "slow to heat up once things start" : profile.responsiveness > 1.25 ? "quick to heat up once things start" : "heats up at an ordinary pace");
+  words.push(profile.refractoryMinutes < 2 ? "ready again almost at once after release" : profile.refractoryMinutes <= 30 ? "needs a short break after release" : "needs a long break after release");
+  return words;
+}
+
+// ── Stages ──
+
+/** Lower bounds of each arousal stage. The middle stages scale with the release threshold. */
+export function arousalBounds(profile) {
+  const release = profile.releaseThreshold;
+  return [0, 0.2 * release, 0.4 * release, 0.65 * release, release, profile.cantHold];
+}
+
+function rawStage(value, bounds) {
+  let stage = 0;
+  for (let index = 1; index < bounds.length; index += 1) if (value >= bounds[index]) stage = index;
+  return stage;
+}
+
+/**
+ * The stage for a value, given the stage before it. Moving up needs the bound plus the margin, moving down needs the
+ * bound minus the margin. On the edge and Can't hold back are entered right at their threshold (the can't-hold point
+ * can be the top of the bar), and left only the margin below it. Without a previous stage there is no margin.
+ */
+export function stageWithHysteresis(value, bounds, previous, { exactUpFrom = bounds.length } = {}) {
+  if (!Number.isInteger(previous)) return rawStage(value, bounds);
+  let stage = clamp(previous, 0, bounds.length - 1);
+  while (stage < bounds.length - 1) {
+    const margin = stage + 1 >= exactUpFrom ? 0 : HYSTERESIS;
+    if (value >= bounds[stage + 1] + margin) stage += 1;
+    else break;
+  }
+  while (stage > 0 && value < bounds[stage] - HYSTERESIS) stage -= 1;
+  return stage;
+}
+
+export const arousalStage = (value, profile, previous = null) =>
+  stageWithHysteresis(value, arousalBounds(profile), previous, { exactUpFrom: EDGE_STAGE });
+
+export const fatigueStage = (value, previous = null) => stageWithHysteresis(value, FATIGUE_BOUNDS, previous);
+
+// ── Chat state ──
+
+export function emptyPerson(name = "") {
+  return {
+    name: clean(name, LIMITS.name),
+    present: true,
+    bar: null,
+    stage: 0,
+    fatigue: 0,
+    fatigueStage: 0,
+    refractoryLeft: 0,
+    unfinished: false,
+    releasedThisScene: false,
+    overlay: [],
+    outfitSeen: "",
+    outfitSource: "",
+    locks: { bar: false, overlay: false, custom: false },
+    custom: {},
+  };
+}
+
+export function emptyChatState() {
+  return {
+    mode: false,
+    modeRequest: null,
+    askDeclined: false,
+    people: {},
+    position: null,
+    positionLocked: false,
+    custom: {},
+    clock: null,
+    participants: [],
+    notes: [],
+  };
+}
+
+export function normalizeOverlay(input, { strict = false } = {}) {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input)) {
+    if (strict) fail("Clothing changes must be a list.");
+    return [];
+  }
+  const overlay = [];
+  for (const raw of input) {
+    if (!isRecord(raw)) continue;
+    const item = clean(raw.item, LIMITS.item);
+    const state = OVERLAY_STATES.includes(raw.state) ? raw.state : null;
+    if (!item || !state) {
+      if (strict) fail("Each clothing change needs an item and a state (off, open, pushed aside or half off).");
+      continue;
+    }
+    if (overlay.some((entry) => entry.item.toLowerCase() === item.toLowerCase())) continue;
+    overlay.push({ item, state, where: clean(raw.where, LIMITS.where) });
+    if (overlay.length >= LIMITS.overlay) break;
+  }
+  return overlay;
+}
+
+/** A position with person keys. `resolve` turns a ref or a name into a key; unknown people are dropped. */
+export function normalizePosition(input, resolve = (value) => (isPersonKey(value) ? value : null)) {
+  if (!isRecord(input)) return null;
+  const label = clean(input.label, LIMITS.positionLabel);
+  const placement = {};
+  if (isRecord(input.placement)) {
+    for (const [who, text] of Object.entries(input.placement)) {
+      const key = resolve(who);
+      const value = clean(text, LIMITS.placement);
+      if (key && value) placement[key] = value;
+    }
+  }
+  const contacts = [];
+  if (Array.isArray(input.contacts)) {
+    for (const raw of input.contacts) {
+      if (!isRecord(raw)) continue;
+      const a = resolve(raw.a);
+      const b = resolve(raw.b);
+      const partA = clean(raw.partA, LIMITS.part);
+      const partB = clean(raw.partB, LIMITS.part);
+      if (!a || !b || !partA || !partB) continue;
+      contacts.push({ a, partA, b, partB });
+      if (contacts.length >= LIMITS.contacts) break;
+    }
+  }
+  if (!label && Object.keys(placement).length === 0 && contacts.length === 0) return null;
+  return { label, placement, contacts };
+}
+
+function normalizeStoredPerson(raw) {
+  const person = emptyPerson(raw?.name);
+  if (!isRecord(raw)) return person;
+  person.present = raw.present !== false;
+  person.bar = finite(raw.bar) ? clamp(raw.bar, 0, BAR_MAX) : null;
+  person.stage = Number.isInteger(raw.stage) ? clamp(raw.stage, 0, AROUSAL_STAGES.length - 1) : 0;
+  person.fatigue = finite(raw.fatigue) ? clamp(raw.fatigue, 0, FATIGUE_MAX) : 0;
+  person.fatigueStage = Number.isInteger(raw.fatigueStage) ? clamp(raw.fatigueStage, 0, FATIGUE_STAGES.length - 1) : 0;
+  person.refractoryLeft = finite(raw.refractoryLeft) ? clamp(raw.refractoryLeft, 0, MAX_ELAPSED) : 0;
+  person.unfinished = raw.unfinished === true;
+  person.releasedThisScene = raw.releasedThisScene === true;
+  person.overlay = normalizeOverlay(raw.overlay);
+  person.outfitSeen = clean(raw.outfitSeen, 600);
+  person.outfitSource = clean(raw.outfitSource, 40);
+  person.locks = {
+    bar: raw.locks?.bar === true,
+    overlay: raw.locks?.overlay === true,
+    custom: raw.locks?.custom === true,
+  };
+  person.custom = isRecord(raw.custom) ? { ...raw.custom } : {};
+  return person;
+}
+
+/** Repair a stored chat state to its current shape. Unknown parts are dropped, never trusted. */
+export function normalizeChatState(raw) {
+  const state = emptyChatState();
+  if (!isRecord(raw)) return state;
+  state.mode = raw.mode === true;
+  state.modeRequest = !state.mode && raw.modeRequest === "on" ? "on" : null;
+  state.askDeclined = raw.askDeclined === true;
+  if (isRecord(raw.people)) {
+    for (const [key, person] of Object.entries(raw.people)) if (isPersonKey(key)) state.people[key] = normalizeStoredPerson(person);
+  }
+  state.position = state.mode ? normalizePosition(raw.position) : null;
+  state.positionLocked = raw.positionLocked === true;
+  state.custom = isRecord(raw.custom) ? { ...raw.custom } : {};
+  state.clock = normalizeClock(raw.clock);
+  state.participants = Array.isArray(raw.participants) ? [...new Set(raw.participants.filter(isPersonKey))] : [];
+  state.notes = Array.isArray(raw.notes) ? raw.notes.map((note) => clean(note, LIMITS.note)).filter(Boolean).slice(0, LIMITS.notes) : [];
+  return state;
+}
+
+export function emptyChatDocument() {
+  return { schemaVersion: SCHEMA_VERSION, settings: { agentMode: "ask", promptIntimateWhenOff: true }, states: {} };
+}
+
+export function chatSettings(document) {
+  const settings = isRecord(document?.settings) ? document.settings : {};
+  return {
+    agentMode: AGENT_MODES.includes(settings.agentMode) ? settings.agentMode : "ask",
+    promptIntimateWhenOff: settings.promptIntimateWhenOff !== false,
+  };
+}
+
+/** The chat's current state and the anchor it came from. */
+export function resolveChatState(document, messages) {
+  const { anchor, value } = resolveAnchored(document?.states, messages);
+  return { anchor, state: normalizeChatState(value) };
+}
+
+/** Store a state at an anchor, dropping anchors whose message is gone and the oldest past the limit. */
+export function writeChatState(document, anchor, state, messages, now = new Date().toISOString()) {
+  const states = isRecord(document?.states) ? { ...document.states } : {};
+  states[anchor] = { ...normalizeChatState(state), updatedAt: now };
+  const liveIds = new Set((messages ?? []).map((message) => message?.id).filter(Boolean));
+  for (const key of Object.keys(states)) {
+    if (key === BASE_ANCHOR || key === anchor) continue;
+    if (!liveIds.has(key.slice(0, key.lastIndexOf(":")))) delete states[key];
+  }
+  const keys = Object.keys(states).filter((key) => key !== BASE_ANCHOR && key !== anchor);
+  if (keys.length + 1 > LIMITS.anchors) {
+    keys.sort((left, right) => String(states[left].updatedAt).localeCompare(String(states[right].updatedAt)));
+    for (const key of keys.slice(0, keys.length + 1 - LIMITS.anchors)) delete states[key];
+  }
+  return { schemaVersion: SCHEMA_VERSION, settings: chatSettings(document), states };
+}
+
+// ── Custom fields ──
+
+export function normalizeFields(input, { strict = false } = {}) {
+  if (!Array.isArray(input)) {
+    if (strict) fail("Custom fields must be a list.");
+    return [];
+  }
+  const fields = [];
+  for (const raw of input) {
+    if (!isRecord(raw) || !FIELD_ID.test(String(raw.id))) {
+      if (strict) fail("A custom field has no valid id.");
+      continue;
+    }
+    const name = clean(raw.name, LIMITS.fieldName);
+    if (!name) {
+      if (strict) fail("A custom field needs a name.");
+      continue;
+    }
+    if (fields.some((field) => field.id === raw.id)) continue;
+    fields.push({
+      id: raw.id,
+      name,
+      scope: FIELD_SCOPES.includes(raw.scope) ? raw.scope : "person",
+      type: FIELD_TYPES.includes(raw.type) ? raw.type : "text",
+      agent: raw.agent !== false,
+      show: FIELD_SHOW.includes(raw.show) ? raw.show : "mode",
+      hint: clean(raw.hint, LIMITS.fieldHint),
+    });
+  }
+  if (fields.length > LIMITS.fields) {
+    if (strict) fail(`Keep at most ${LIMITS.fields} custom fields.`);
+    return fields.slice(0, LIMITS.fields);
+  }
+  return fields;
+}
+
+/** A field value in its type, or undefined when it can't be read. Null clears the value. */
+export function fieldValue(field, raw) {
+  if (raw === null || raw === "") return null;
+  if (field.type === "number") {
+    const number = Number(raw);
+    return finite(number) ? clamp(Math.round(number), 0, 100) : undefined;
+  }
+  if (field.type === "bool") {
+    if (typeof raw === "boolean") return raw;
+    if (raw === "yes" || raw === "true") return true;
+    if (raw === "no" || raw === "false") return false;
+    return undefined;
+  }
+  const text = clean(String(raw), LIMITS.fieldText);
+  return text || null;
+}
+
+function setCustomValues(target, input, fields, scope, { agentOnly }) {
+  if (!isRecord(input)) return 0;
+  let changed = 0;
+  for (const [id, raw] of Object.entries(input)) {
+    const field = fields.find((entry) => entry.id === id && entry.scope === scope);
+    if (!field || (agentOnly && !field.agent)) continue;
+    const value = fieldValue(field, raw);
+    if (value === undefined) continue;
+    if (value === null) {
+      if (id in target) {
+        delete target[id];
+        changed += 1;
+      }
+    } else if (target[id] !== value) {
+      target[id] = value;
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
+const fieldText = (field, value) => (field.type === "bool" ? (value ? "yes" : "no") : String(value));
+
+// ── Shared document: profiles, fields, supplies, last intimate ──
+
+export function emptySharedDocument() {
+  return { schemaVersion: SCHEMA_VERSION, profiles: {}, fields: [], separate: {}, supplies: {}, intimate: {} };
+}
+
+function readShared(data) {
+  const document = isRecord(data) ? data : {};
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    profiles: isRecord(document.profiles) ? { ...document.profiles } : {},
+    fields: Array.isArray(document.fields) ? [...document.fields] : [],
+    separate: isRecord(document.separate) ? { ...document.separate } : {},
+    supplies: isRecord(document.supplies) ? { ...document.supplies } : {},
+    intimate: isRecord(document.intimate) ? { ...document.intimate } : {},
+  };
+}
+
+/** The scope a chat's supplies and last-intimate entries live in: everyone's, or a chat group kept apart. */
+export function storyScope(chat) {
+  const groupId = typeof chat?.groupId === "string" && chat.groupId ? chat.groupId : null;
+  return groupId ? `group:${groupId}` : `chat:${chat?.id}`;
+}
+
+export const isSeparate = (globalData, scopeKey) => readShared(globalData).separate[scopeKey] === true;
+
+function normalizeSource(source) {
+  if (!isRecord(source)) return null;
+  const { chatId, messageId, swipe } = source;
+  if (typeof chatId !== "string" || typeof messageId !== "string" || !Number.isInteger(swipe) || swipe < 0) return null;
+  return { chatId, messageId, swipe };
+}
+
+function isLive(source, chatId, index) {
+  if (!source) return true;
+  if (source.chatId !== chatId) return true;
+  return index.has(source.messageId) && index.get(source.messageId) === source.swipe;
+}
+
+function liveVersion(versions, chatId, index) {
+  if (!Array.isArray(versions)) return null;
+  for (let at = versions.length - 1; at >= 0; at -= 1) {
+    if (isLive(normalizeSource(versions[at]?.source), chatId, index)) return versions[at];
+  }
+  return null;
+}
+
+function pushVersion(stored, version) {
+  const versions = Array.isArray(stored?.versions) ? [...stored.versions, version] : [version];
+  return { ...(isRecord(stored) ? stored : {}), versions: versions.slice(-LIMITS.versions) };
+}
+
+/** Drop versions that came from replies of this chat that no longer exist. */
+function pruneVersions(map, chatId, messages) {
+  const ids = new Set((messages ?? []).map((message) => message?.id).filter(Boolean));
+  const next = {};
+  for (const [id, stored] of Object.entries(map)) {
+    if (!isRecord(stored) || !Array.isArray(stored.versions)) continue;
+    const versions = stored.versions.filter((version) => {
+      const source = normalizeSource(version?.source);
+      return !source || source.chatId !== chatId || ids.has(source.messageId);
+    });
+    if (versions.length > 0) next[id] = { ...stored, versions };
+  }
+  return next;
+}
+
+export function normalizeSupply(raw, { strict = false } = {}) {
+  if (!isRecord(raw)) {
+    if (strict) fail("A supply must be an object.");
+    return null;
+  }
+  const item = clean(raw.item, LIMITS.item);
+  if (!item) {
+    if (strict) fail("A supply needs a name.");
+    return null;
+  }
+  const quantity = raw.quantity === undefined || raw.quantity === null ? "" : clean(String(raw.quantity), LIMITS.quantity);
+  return { item, quantity, holder: clean(raw.holder, LIMITS.holder), note: clean(raw.note, LIMITS.note) };
+}
+
+/** What one chat sees of the shared layer: profiles and fields from the global document, the rest from its scope. */
+export function resolveShared(globalData, scopeData, chatId, messages) {
+  const global = readShared(globalData);
+  const scope = readShared(scopeData ?? globalData);
+  const index = messageIndex(messages);
+  const profiles = {};
+  for (const [key, raw] of Object.entries(global.profiles)) if (isPersonKey(key)) profiles[key] = normalizeProfile(raw);
+  const supplies = [];
+  for (const [id, stored] of Object.entries(scope.supplies)) {
+    if (!SUPPLY_ID.test(id) || !isRecord(stored)) continue;
+    const version = liveVersion(stored.versions, chatId, index);
+    if (!version || version.removed === true) continue;
+    const supply = normalizeSupply(version);
+    if (!supply) continue;
+    supplies.push({ id, ...supply, locked: stored.locked === true, byAgent: normalizeSource(version.source) !== null });
+  }
+  supplies.sort((left, right) => left.item.localeCompare(right.item));
+  const intimate = [];
+  for (const [key, stored] of Object.entries(scope.intimate)) {
+    if (!INTIMATE_KEY.test(key) || !isRecord(stored)) continue;
+    const version = liveVersion(stored.versions, chatId, index);
+    if (!version || version.removed === true) continue;
+    intimate.push({
+      key,
+      people: key.startsWith("pair:") ? key.slice(5).split("|") : [key.slice(7)],
+      clock: normalizeClock(version.clock),
+      chatId: typeof version.chatId === "string" ? version.chatId : null,
+      scope: typeof version.scope === "string" ? version.scope : null,
+      note: clean(version.note, LIMITS.note),
+      names: isRecord(version.names) ? version.names : {},
+      byAgent: normalizeSource(version.source) !== null,
+    });
+  }
+  return { profiles, fields: normalizeFields(global.fields), supplies, intimate };
+}
+
+/**
+ * Apply supply and last-intimate changes to a shared document. `source` is the reply for agent changes, null for
+ * the author's own edits. Returns the new document data.
+ */
+export function applySharedChanges(data, chatId, messages, changes, { source = null, scope = null, now = new Date().toISOString(), makeId = () => newId("s") } = {}) {
+  const document = readShared(data);
+  document.supplies = pruneVersions(document.supplies, chatId, messages);
+  document.intimate = pruneVersions(document.intimate, chatId, messages);
+  const live = resolveShared(document, document, chatId, messages);
+  const stamp = (fields) => ({ ...fields, source, at: now });
+  for (const raw of changes?.supplies?.add ?? []) {
+    const supply = normalizeSupply(raw);
+    if (!supply) continue;
+    const existing = live.supplies.find((entry) => entry.item.toLowerCase() === supply.item.toLowerCase() && (!supply.holder || entry.holder.toLowerCase() === supply.holder.toLowerCase()));
+    if (existing) {
+      if (existing.locked && source) continue;
+      document.supplies[existing.id] = pushVersion(document.supplies[existing.id], stamp({ ...existing, ...supply, holder: supply.holder || existing.holder }));
+      continue;
+    }
+    if (Object.keys(document.supplies).length >= LIMITS.supplies) continue;
+    const id = makeId();
+    document.supplies[id] = pushVersion(null, stamp(supply));
+  }
+  for (const raw of changes?.supplies?.update ?? []) {
+    const existing = live.supplies.find((entry) => entry.id === raw?.id);
+    if (!existing || (existing.locked && source)) continue;
+    const merged = normalizeSupply({ ...existing, ...Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined)) });
+    if (!merged) continue;
+    const before = normalizeSupply(existing);
+    if (JSON.stringify(before) === JSON.stringify(merged)) continue;
+    document.supplies[existing.id] = pushVersion(document.supplies[existing.id], stamp(merged));
+  }
+  for (const id of changes?.supplies?.remove ?? []) {
+    const existing = live.supplies.find((entry) => entry.id === id);
+    if (!existing || (existing.locked && source)) continue;
+    document.supplies[id] = pushVersion(document.supplies[id], stamp({ ...normalizeSupply(existing), removed: true }));
+  }
+  for (const { id, locked } of changes?.supplies?.lock ?? []) {
+    if (isRecord(document.supplies[id])) document.supplies[id] = { ...document.supplies[id], locked: locked === true };
+  }
+  for (const entry of changes?.intimate?.set ?? []) {
+    if (!INTIMATE_KEY.test(String(entry?.key))) continue;
+    if (!document.intimate[entry.key] && Object.keys(document.intimate).length >= LIMITS.intimate) continue;
+    const names = isRecord(entry.names)
+      ? Object.fromEntries(Object.entries(entry.names).filter(([key]) => isPersonKey(key)).map(([key, name]) => [key, clean(name, LIMITS.name)]).filter(([, name]) => name))
+      : {};
+    document.intimate[entry.key] = pushVersion(document.intimate[entry.key], stamp({
+      clock: normalizeClock(entry.clock),
+      chatId,
+      scope,
+      note: clean(entry.note, LIMITS.note),
+      names,
+    }));
+  }
+  for (const key of changes?.intimate?.remove ?? []) {
+    if (document.intimate[key]) document.intimate[key] = pushVersion(document.intimate[key], stamp({ removed: true }));
+  }
+  return document;
+}
+
+/** Author changes to the global document only: profiles, custom fields, and which stories keep their own records. */
+export function applyGlobalSettings(data, change) {
+  const document = readShared(data);
+  if (change.type === "profile") {
+    if (!isPersonKey(change.key)) fail("That person is not valid.");
+    document.profiles[change.key] = normalizeProfile(change.profile, { strict: true });
+  } else if (change.type === "resetProfile") {
+    delete document.profiles[change.key];
+  } else if (change.type === "fields") {
+    document.fields = normalizeFields(change.fields, { strict: true });
+  } else if (change.type === "separate") {
+    if (typeof change.scope !== "string" || !change.scope) fail("That story is not valid.");
+    if (change.on === true) document.separate[change.scope] = true;
+    else delete document.separate[change.scope];
+  } else fail("Unknown settings change.");
+  return document;
+}
+
+// ── The turn: time, agent changes, maths ──
+
+/** Move the bar toward the baseline outside a scene, count down refractory, and let fatigue wear off. */
+export function passTime(person, profile, minutes, modeOn) {
+  const hours = minutes / 60;
+  const next = { ...person };
+  next.refractoryLeft = Math.max(0, round(next.refractoryLeft - minutes));
+  next.fatigue = Math.max(0, round(next.fatigue - profile.fatigueRecovery * hours));
+  if (!modeOn && next.bar !== null && !next.locks.bar) {
+    const step = DRIFT_PER_HOUR * hours * (next.unfinished ? 0.5 : 1);
+    if (next.bar > profile.baseline) next.bar = Math.max(profile.baseline, round(next.bar - step));
+    else if (next.bar < profile.baseline) next.bar = Math.min(profile.baseline, round(next.bar + step));
+  }
+  return next;
+}
+
+/** Points for an arousal change word, after the person's responsiveness, refractory and fatigue. */
+export function changePoints(word, profile, person) {
+  const points = CHANGES[typeof word === "string" ? word.trim().toLowerCase() : ""];
+  if (!finite(points)) return 0;
+  if (points <= 0) return points;
+  let gain = points * profile.responsiveness;
+  if (person.refractoryLeft > 0) gain *= 0.25;
+  if (person.fatigueStage >= SPENT_STAGE) gain *= 0.5;
+  return round(gain);
+}
+
+function settle(person, profile, modeOn, { fresh = false } = {}) {
+  const next = { ...person };
+  if (next.bar === null) next.bar = profile.baseline;
+  const ceiling = modeOn ? BAR_MAX : profile.everydayCeiling;
+  if (!next.locks.bar) next.bar = clamp(round(next.bar), 0, ceiling);
+  if (next.unfinished && next.bar <= profile.baseline + 5) next.unfinished = false;
+  next.stage = arousalStage(next.bar, profile, fresh ? null : next.stage);
+  next.fatigue = clamp(round(next.fatigue), 0, FATIGUE_MAX);
+  next.fatigueStage = fatigueStage(next.fatigue, fresh ? null : next.fatigueStage);
+  return next;
+}
+
+/** Overlay entries whose garment the outfit no longer mentions are dropped. An unknown outfit drops nothing. */
+export function reconcileOverlay(overlay, outfit) {
+  const text = clean(outfit, 600).toLowerCase();
+  if (!text) return overlay;
+  return overlay.filter((entry) => {
+    const words = entry.item.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
+    return words.length === 0 || words.some((word) => text.includes(word));
+  });
+}
+
+function intimateEntries(keys, clock, note, names) {
+  const entries = keys.map((key) => ({ key: `person:${key}`, clock, note, names }));
+  for (let left = 0; left < keys.length; left += 1) {
+    for (let right = left + 1; right < keys.length; right += 1) entries.push({ key: pairKey(keys[left], keys[right]), clock, note, names });
+  }
+  return entries;
+}
+
+const namesOf = (state, keys) => Object.fromEntries(keys.map((key) => [key, state.people[key]?.name ?? ""]));
+
+function turnOn(state) {
+  state.mode = true;
+  state.modeRequest = null;
+  state.askDeclined = false;
+  state.participants = [];
+  for (const person of Object.values(state.people)) person.releasedThisScene = false;
+}
+
+/**
+ * Close the scene: anyone left at the edge without release is Unfinished, bars are cut back to the everyday ceiling,
+ * the position goes, and last intimate is written for the scene's participants.
+ */
+function turnOff(state, profiles) {
+  const intimate = [];
+  if (state.mode) {
+    const participants = state.participants.filter((key) => state.people[key] && profileOf(profiles, key).tracked);
+    if (participants.length > 0) intimate.push(...intimateEntries(participants, state.clock, state.position?.label ?? "", namesOf(state, participants)));
+    for (const key of participants) {
+      const person = state.people[key];
+      if (!person.releasedThisScene && person.stage >= EDGE_STAGE) person.unfinished = true;
+    }
+  }
+  state.mode = false;
+  state.modeRequest = null;
+  state.position = null;
+  state.participants = [];
+  for (const [key, person] of Object.entries(state.people)) state.people[key] = settle(person, profileOf(profiles, key), false);
+  if (Object.values(state.people).some((person) => person.overlay.length > 0)) {
+    state.notes = [...state.notes, "Some clothes are still off or open after the scene. Clear them here once everyone is dressed, or check that the persona and character trackers show the new outfits."].slice(0, LIMITS.notes);
+  }
+  return intimate;
+}
+
+function addParticipant(state, key) {
+  if (state.mode && key && !state.participants.includes(key)) state.participants.push(key);
+}
+
+function cloneState(state) {
+  return normalizeChatState(JSON.parse(JSON.stringify(state)));
+}
+
+/**
+ * Bring the state up to this reply: the people of the scene, their outfits, and the story time that passed.
+ * `roster` is [{key, name, present, outfit, outfitSource}].
+ */
+export function advanceState(previous, { roster = [], clock = null, profiles = {} } = {}) {
+  const state = cloneState(previous);
+  const minutes = elapsedMinutes(state.clock, clock);
+  if (clock) state.clock = clock;
+  state.notes = [];
+  const seen = new Set();
+  for (const entry of roster) {
+    if (!isPersonKey(entry?.key)) continue;
+    seen.add(entry.key);
+    const person = state.people[entry.key] ?? emptyPerson(entry.name);
+    person.name = clean(entry.name, LIMITS.name) || person.name;
+    person.present = entry.present !== false;
+    if (typeof entry.outfit === "string") {
+      person.outfitSeen = clean(entry.outfit, 600);
+      person.outfitSource = clean(entry.outfitSource, 40);
+      person.overlay = reconcileOverlay(person.overlay, person.outfitSeen);
+    }
+    state.people[entry.key] = person;
+  }
+  for (const [key, person] of Object.entries(state.people)) {
+    if (!seen.has(key) && roster.length > 0) person.present = false;
+    const profile = profileOf(profiles, key);
+    state.people[key] = settle(passTime(person, profile, minutes, state.mode), profile, state.mode);
+  }
+  return { state, minutes };
+}
+
+/**
+ * Apply an agent result to a state already brought up to this reply. `resolve` turns a ref or a name into a person
+ * key. Returns the new state, the shared changes (supplies, last intimate) and a summary for diagnostics.
+ */
+export function applyAgentResult(input, result, { profiles = {}, fields = [], agentMode = "ask", resolve = () => null, supplyIds = [] } = {}) {
+  const state = cloneState(input);
+  const shared = { supplies: { add: [], update: [], remove: [] }, intimate: { set: [] } };
+  const summary = { mode: null, people: 0, releases: 0, ignored: [], position: false, supplies: 0, custom: 0 };
+  const update = isRecord(result?.updates) ? result.updates : isRecord(result) ? result : {};
+
+  // Intimate mode first, so the rest of the reply is read in the right mode.
+  if (update.mode === "on" && !state.mode) {
+    if (agentMode === "auto") {
+      turnOn(state);
+      summary.mode = "on";
+    } else if (agentMode === "ask" && !state.askDeclined) {
+      state.modeRequest = "on";
+      summary.mode = "asked";
+    }
+  }
+  const closing = update.mode === "off" && state.mode && agentMode !== "manual";
+
+  // The position comes before the people, so a release this reply knows who it was with.
+  if (state.mode && !state.positionLocked && update.position !== undefined) {
+    const position = update.position === null ? null : normalizePosition(update.position, resolve);
+    if (JSON.stringify(position) !== JSON.stringify(state.position)) {
+      state.position = position;
+      summary.position = true;
+    }
+    for (const key of Object.keys(position?.placement ?? {})) addParticipant(state, key);
+    for (const contact of position?.contacts ?? []) {
+      addParticipant(state, contact.a);
+      addParticipant(state, contact.b);
+    }
+  }
+
+  const exertion = EXERTION[update.exertion] ?? 1;
+  const people = isRecord(update.people) ? update.people : {};
+  for (const [who, change] of Object.entries(people)) {
+    const key = resolve(who);
+    if (!key || !isRecord(change)) continue;
+    const profile = profileOf(profiles, key);
+    if (!profile.tracked) continue;
+    let person = state.people[key] ?? emptyPerson(who);
+    if (person.bar === null) person.bar = profile.baseline;
+    let touched = false;
+
+    const points = changePoints(change.arousal, profile, person);
+    if (points !== 0 && !person.locks.bar) {
+      person.bar += points;
+      touched = true;
+    }
+    person = settle(person, profile, state.mode);
+
+    if (change.held === true && !person.releasedThisScene && person.bar >= profile.releaseThreshold - 10) {
+      person.unfinished = true;
+      touched = true;
+    }
+
+    const intensity = INTENSITY[change.release];
+    if (intensity) {
+      const reason = !state.mode
+        ? "intimate mode is off"
+        : person.stage < EDGE_STAGE
+          ? "they weren't On the edge"
+          : person.refractoryLeft > 0
+            ? "they were still in refractory"
+            : null;
+      if (reason) {
+        summary.ignored.push(`${person.name || who}: ${reason}`);
+        state.notes.push(`A release for ${person.name || who} was ignored: ${reason}.`);
+      } else {
+        if (!person.locks.bar) person.bar = round(person.bar * (1 - profile.releaseDrop / 100));
+        person.refractoryLeft = profile.refractoryMinutes;
+        person.unfinished = false;
+        person.releasedThisScene = true;
+        person.fatigue += profile.fatiguePerRelease * intensity * exertion;
+        summary.releases += 1;
+        addParticipant(state, key);
+        const partners = state.participants.filter((other) => other !== key);
+        state.people[key] = person;
+        const names = namesOf(state, [key, ...partners]);
+        shared.intimate.set.push({ key: `person:${key}`, clock: state.clock, note: state.position?.label ?? "", names });
+        for (const other of partners) shared.intimate.set.push({ key: pairKey(key, other), clock: state.clock, note: state.position?.label ?? "", names });
+        touched = true;
+      }
+    }
+
+    if (change.slept === true) {
+      person.fatigue = 0;
+      touched = true;
+    }
+
+    if (Array.isArray(change.clothing) && !person.locks.overlay) {
+      const overlay = normalizeOverlay(change.clothing);
+      // Outside a scene the overlay can only be cleared (dressed again), never grown.
+      if (state.mode || overlay.length === 0) {
+        if (JSON.stringify(overlay) !== JSON.stringify(person.overlay)) {
+          person.overlay = overlay;
+          touched = true;
+        }
+      }
+    }
+
+    if (!person.locks.custom) summary.custom += setCustomValues(person.custom, change.custom, fields, "person", { agentOnly: true });
+
+    if (touched && (points > 0 || person.overlay.length > 0 || intensity)) addParticipant(state, key);
+    state.people[key] = settle(person, profile, state.mode);
+    if (touched) summary.people += 1;
+  }
+
+  summary.custom += setCustomValues(state.custom, update.custom, fields, "scene", { agentOnly: true });
+
+  if (state.mode && isRecord(update.supplies)) {
+    const known = new Set(supplyIds);
+    shared.supplies.add = (Array.isArray(update.supplies.add) ? update.supplies.add : []).slice(0, 6);
+    shared.supplies.update = (Array.isArray(update.supplies.update) ? update.supplies.update : []).filter((entry) => known.has(entry?.id));
+    shared.supplies.remove = (Array.isArray(update.supplies.remove) ? update.supplies.remove : []).filter((id) => known.has(id));
+    summary.supplies = shared.supplies.add.length + shared.supplies.update.length + shared.supplies.remove.length;
+  }
+
+  if (closing) {
+    shared.intimate.set.push(...turnOff(state, profiles));
+    summary.mode = "off";
+  }
+  state.notes = state.notes.slice(0, LIMITS.notes);
+  return { state, shared, summary };
+}
+
+/** Author edits to the chat state, on the current reply. Returns the new state and any last-intimate entries. */
+export function applyChatAction(input, action, { profiles = {}, fields = [] } = {}) {
+  const state = cloneState(input);
+  let intimate = [];
+  const personOf = (key) => {
+    if (!isPersonKey(key)) fail("That person is not valid.");
+    return state.people[key] ?? emptyPerson();
+  };
+  switch (action?.type) {
+    case "setMode":
+      if (action.on === true && !state.mode) turnOn(state);
+      else if (action.on !== true && state.mode) intimate = turnOff(state, profiles);
+      break;
+    case "answerAsk":
+      if (action.yes === true) turnOn(state);
+      else {
+        state.modeRequest = null;
+        state.askDeclined = true;
+      }
+      break;
+    case "setPerson": {
+      const key = action.key;
+      const profile = profileOf(profiles, key);
+      let person = personOf(key);
+      let fresh = false;
+      if (action.bar !== undefined) {
+        const bar = Number(action.bar);
+        if (!finite(bar)) fail("The arousal bar needs a number.");
+        person.bar = clamp(bar, 0, BAR_MAX);
+        fresh = true;
+      }
+      if (action.fatigue !== undefined) {
+        const fatigue = Number(action.fatigue);
+        if (!finite(fatigue)) fail("Fatigue needs a number.");
+        person.fatigue = clamp(fatigue, 0, FATIGUE_MAX);
+        fresh = true;
+      }
+      if (action.refractoryLeft !== undefined) {
+        const left = Number(action.refractoryLeft);
+        person.refractoryLeft = finite(left) ? clamp(left, 0, MAX_ELAPSED) : 0;
+      }
+      if (action.unfinished !== undefined) person.unfinished = action.unfinished === true;
+      if (action.overlay !== undefined) person.overlay = normalizeOverlay(action.overlay, { strict: true });
+      if (isRecord(action.locks)) {
+        for (const lock of ["bar", "overlay", "custom"]) if (typeof action.locks[lock] === "boolean") person.locks[lock] = action.locks[lock];
+      }
+      if (action.custom !== undefined) setCustomValues(person.custom, action.custom, fields, "person", { agentOnly: false });
+      if (typeof action.name === "string" && !person.name) person.name = clean(action.name, LIMITS.name);
+      // The author's own value counts as is: the ceiling and the margin don't apply to it.
+      const locks = person.locks;
+      person.locks = { ...locks, bar: true };
+      person = settle(person, profile, state.mode, { fresh });
+      person.locks = locks;
+      state.people[key] = person;
+      break;
+    }
+    case "setPosition":
+      if (action.position !== undefined) state.position = state.mode ? normalizePosition(action.position) : null;
+      if (typeof action.locked === "boolean") state.positionLocked = action.locked;
+      break;
+    case "setSceneCustom":
+      setCustomValues(state.custom, action.custom, fields, "scene", { agentOnly: false });
+      break;
+    case "clearNotes":
+      state.notes = [];
+      break;
+    default:
+      fail("Unknown change.");
+  }
+  return { state, intimate };
+}
+
+// ── What the agent reads ──
+
+/** Short refs (p1, p2…) for the agent, and a resolver that also accepts names. */
+export function peopleRefs(roster) {
+  const refs = {};
+  const list = [];
+  roster.forEach((person, index) => {
+    const ref = `p${index + 1}`;
+    refs[ref] = person.key;
+    list.push({ ref, ...person });
+  });
+  const byName = new Map();
+  for (const person of roster) {
+    const name = clean(person.name, LIMITS.name).toLowerCase();
+    if (!name) continue;
+    if (!byName.has(name)) byName.set(name, person.key);
+    const first = name.split(" ")[0];
+    if (first && !byName.has(first)) byName.set(first, person.key);
+  }
+  const resolve = (value) => {
+    const text = clean(String(value ?? ""), LIMITS.name);
+    if (refs[text]) return refs[text];
+    if (isPersonKey(text) && roster.some((person) => person.key === text)) return text;
+    return byName.get(text.toLowerCase()) ?? null;
+  };
+  return { refs, list, resolve };
+}
+
+/**
+ * The context the agent reads, as words and stages. `roster` is [{key, name, role, present}] in ref order.
+ * `extra.personaCondition` is the persona tracker's Condition and Sleep & food rows, for fatigue.
+ */
+export function agentContext(state, { roster = [], profiles = {}, fields = [], supplies = [], agentMode = "ask", extra = {} } = {}) {
+  const { list } = peopleRefs(roster);
+  const refOf = Object.fromEntries(list.map((person) => [person.key, person.ref]));
+  const people = [];
+  for (const entry of list) {
+    const profile = profileOf(profiles, entry.key);
+    if (!profile.tracked) {
+      people.push({ ref: entry.ref, name: entry.name, notTracked: true });
+      continue;
+    }
+    const person = state.people[entry.key] ?? emptyPerson(entry.name);
+    const bar = person.bar ?? profile.baseline;
+    const stage = arousalStage(bar, profile, person.stage);
+    const view = {
+      ref: entry.ref,
+      name: entry.name,
+      role: entry.role,
+      inScene: entry.present !== false,
+      arousal: AROUSAL_STAGES[stage],
+      fatigue: FATIGUE_STAGES[person.fatigueStage],
+      temperament: temperament(profile),
+    };
+    const tags = [];
+    if (person.refractoryLeft > 0) tags.push("afterglow: can't reach release yet");
+    if (person.unfinished) tags.push("unfinished: was left on the edge");
+    if (person.releasedThisScene) tags.push("already released this scene");
+    if (tags.length) view.tags = tags;
+    if (state.mode) {
+      view.canRelease = stage >= EDGE_STAGE && person.refractoryLeft <= 0;
+      view.outfit = person.outfitSeen || "unknown";
+      view.clothingChanges = person.overlay;
+    } else if (person.overlay.length > 0) view.clothingChanges = person.overlay;
+    const locked = Object.entries(person.locks).filter(([, value]) => value).map(([lock]) => (lock === "overlay" ? "clothing" : lock === "bar" ? "arousal" : "custom"));
+    if (locked.length) view.locked = locked;
+    const custom = fields.filter((field) => field.scope === "person" && field.agent);
+    if (custom.length) view.custom = Object.fromEntries(custom.map((field) => [field.id, person.custom[field.id] ?? null]));
+    people.push(view);
+  }
+  const context = {
+    intimateMode: state.mode ? "on" : "off",
+    modeSwitch: agentMode,
+    people,
+  };
+  if (state.modeRequest) context.askPending = true;
+  if (state.askDeclined && !state.mode) context.askDeclined = true;
+  if (state.mode) {
+    context.position = state.position
+      ? {
+          label: state.position.label,
+          placement: Object.fromEntries(Object.entries(state.position.placement).map(([key, text]) => [refOf[key] ?? key, text])),
+          contacts: state.position.contacts.map((contact) => ({ ...contact, a: refOf[contact.a] ?? contact.a, b: refOf[contact.b] ?? contact.b })),
+        }
+      : null;
+    if (state.positionLocked) context.positionLocked = true;
+    context.supplies = supplies.map(({ id, item, quantity, holder, note, locked }) => ({ id, item, quantity, holder, note: note || undefined, locked: locked || undefined }));
+  }
+  const customFields = fields.filter((field) => field.agent).map(({ id, name, scope, type, hint }) => ({ id, name, scope, type, hint: hint || undefined }));
+  if (customFields.length) {
+    context.customFields = customFields;
+    const scene = fields.filter((field) => field.scope === "scene" && field.agent);
+    if (scene.length) context.sceneCustom = Object.fromEntries(scene.map((field) => [field.id, state.custom[field.id] ?? null]));
+  }
+  if (extra.personaCondition) context.personaCondition = extra.personaCondition;
+  return context;
+}
+
+// ── What the main model reads ──
+
+function nameList(keys, names) {
+  const list = keys.map((key) => names[key] ?? "someone");
+  if (list.length <= 1) return list.join("");
+  return `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+}
+
+function intimateLine(entry, stateNames, now, scope) {
+  const names = { ...entry.names, ...stateNames };
+  const when = entry.clock?.label || "date unknown";
+  const sameStory = entry.scope && entry.scope === scope;
+  const ago = sameStory && entry.clock?.abs != null && now?.abs != null ? agoLabel(now.abs - entry.clock.abs) : "";
+  return `${nameList(entry.people, names)}: ${when}${ago ? ` (${ago})` : ""}`;
+}
+
+/** The last-intimate entries that matter for a scene: the people in it, and pairs among them. */
+export function relevantIntimate(intimate, keys) {
+  const set = new Set(keys);
+  const pairs = intimate.filter((entry) => entry.people.length === 2 && entry.people.every((key) => set.has(key)));
+  const singles = intimate.filter((entry) => entry.people.length === 1 && set.has(entry.people[0]));
+  return [...pairs, ...singles].slice(0, LIMITS.promptIntimate);
+}
+
+function wrap(lines, wrapFormat) {
+  if (wrapFormat === "markdown") return `## Intimacy\n${lines.join("\n")}`;
+  if (wrapFormat === "none") return lines.join("\n");
+  return `<intimacy_state>\n${lines.join("\n")}\n</intimacy_state>`;
+}
+
+/**
+ * The block the main model reads each turn, or null when there is nothing worth sending. Stages only, never numbers.
+ * Intimate mode off: arousal above Calm, and last intimate. On: the full scene.
+ */
+export function promptBlock(state, { profiles = {}, fields = [], supplies = [], intimate = [], scope = null, includeIntimate = true, wrapFormat } = {}) {
+  const names = Object.fromEntries(Object.entries(state.people).map(([key, person]) => [key, person.name || "someone"]));
+  const tracked = Object.entries(state.people).filter(([key, person]) => person.present && profileOf(profiles, key).tracked);
+  const sceneKeys = state.mode && state.participants.length > 0
+    ? state.participants.filter((key) => names[key] && profileOf(profiles, key).tracked)
+    : tracked.map(([key]) => key);
+  const lines = [];
+  const personFields = (mode) => fields.filter((field) => field.scope === "person" && (field.show === "always" || mode));
+  const sceneFields = fields.filter((field) => field.scope === "scene" && (field.show === "always" || state.mode));
+
+  const describe = (person, { full }) => {
+    const parts = [];
+    const stage = AROUSAL_STAGES[person.stage];
+    const tags = [];
+    if (person.refractoryLeft > 0) tags.push("afterglow");
+    if (person.unfinished) tags.push("unfinished");
+    parts.push(tags.length ? `${stage} (${tags.join(", ")})` : stage);
+    if (full && person.fatigueStage > 0) parts.push(FATIGUE_STAGES[person.fatigueStage]);
+    for (const field of personFields(full)) {
+      const value = person.custom[field.id];
+      if (value !== undefined && value !== null) parts.push(`${field.name}: ${fieldText(field, value)}`);
+    }
+    if (!full && person.stage === 0 && tags.length === 0 && parts.length === 1) return null;
+    return `${person.name || "Someone"}: ${parts.join("; ")}`;
+  };
+
+  if (!state.mode) {
+    const arousal = tracked.map(([, person]) => describe(person, { full: false })).filter(Boolean);
+    if (arousal.length) lines.push("Arousal:", ...arousal.map((line) => `- ${line}`));
+    if (includeIntimate) {
+      const recent = relevantIntimate(intimate, tracked.map(([key]) => key));
+      if (recent.length) lines.push(`Last intimate: ${recent.map((entry) => intimateLine(entry, names, state.clock, scope)).join("; ")}.`);
+    }
+    for (const field of sceneFields) {
+      const value = state.custom[field.id];
+      if (value !== undefined && value !== null) lines.push(`${field.name}: ${fieldText(field, value)}`);
+    }
+    return lines.length ? wrap(lines, wrapFormat) : null;
+  }
+
+  lines.push("An intimate scene is under way.");
+  if (state.position) {
+    const position = state.position;
+    if (position.label) lines.push(`Position: ${position.label}.`);
+    for (const [key, text] of Object.entries(position.placement)) lines.push(`- ${names[key] ?? "Someone"}: ${text}`);
+    if (position.contacts.length) {
+      lines.push(`Contact: ${position.contacts.map((contact) => `${names[contact.a] ?? "someone"}'s ${contact.partA} with ${names[contact.b] ?? "someone"}'s ${contact.partB}`).join("; ")}.`);
+    }
+  }
+  const overlays = sceneKeys
+    .map((key) => [key, state.people[key]])
+    .filter(([, person]) => person?.overlay.length)
+    .map(([, person]) => `${person.name}: ${person.overlay.map((entry) => `${entry.item} ${entry.state}${entry.where ? ` (${entry.where})` : ""}`).join(", ")}`);
+  if (overlays.length) lines.push("Clothing changed from the outfits given elsewhere:", ...overlays.map((line) => `- ${line}`));
+  lines.push("Arousal:");
+  for (const key of sceneKeys) {
+    const person = state.people[key];
+    if (person) lines.push(`- ${describe(person, { full: true })}`);
+  }
+  lines.push("Release is possible only for someone On the edge or past it, and only when the story gets there; it is never automatic, and someone in afterglow can't reach it yet. Can't hold back means release comes in the next reply unless the story stops it.");
+  const here = supplies.filter((supply) => supply.quantity.toLowerCase() !== "out" && supply.quantity !== "0").slice(0, LIMITS.promptSupplies);
+  if (here.length) lines.push(`Supplies: ${here.map((supply) => `${supply.item}${supply.quantity ? ` (${supply.quantity})` : ""}${supply.holder ? `, ${supply.holder}` : ""}`).join("; ")}.`);
+  if (includeIntimate) {
+    const recent = relevantIntimate(intimate, sceneKeys);
+    if (recent.length) lines.push(`Last intimate before this: ${recent.map((entry) => intimateLine(entry, names, state.clock, scope)).join("; ")}.`);
+  }
+  for (const field of sceneFields) {
+    const value = state.custom[field.id];
+    if (value !== undefined && value !== null) lines.push(`${field.name}: ${fieldText(field, value)}`);
+  }
+  return wrap(lines, wrapFormat);
+}
+
+// ── Reading the other Modern packages ──
+
+/** The calendar's story clock for one chat ({date, day, time}), from Modern Calendar's document, or null. */
+export function calendarClock(calendarData, chatId, messages) {
+  const versions = isRecord(calendarData?.clocks) ? calendarData.clocks[chatId] : null;
+  const version = liveVersion(versions, chatId, messageIndex(messages));
+  if (!isRecord(version)) return null;
+  const date = typeof version.date === "string" && ISO_DATE.test(version.date) ? version.date : null;
+  const day = clean(version.day, 20);
+  const time = clean(version.time, 40);
+  if (!date && !time) return null;
+  return { date, label: date ? formatIso(date) : day, time };
+}
+
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatIso(iso) {
+  const [year, month, day] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return `${WEEKDAY_SHORT[date.getUTCDay()]} ${day} ${MONTH_SHORT[month - 1]} ${year}`;
+}
+
+/** The persona tracker's rows for the reply on screen, as id → value. Empty when it has none. */
+export function personaRows(personaData, messages) {
+  const { value } = resolveAnchored(personaData?.states, messages);
+  const rows = Array.isArray(value?.rows) ? value.rows : [];
+  const out = {};
+  for (const row of rows) {
+    if (!isRecord(row) || row.off === true || typeof row.id !== "string") continue;
+    const text = clean(row.value, 600);
+    if (text && !/^not established\.?$/iu.test(text)) out[row.id] = text;
+  }
+  return out;
+}

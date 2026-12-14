@@ -1,0 +1,551 @@
+// Run with: node --test tests/modern-intimacy-tracker.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_PROFILE,
+  advanceState,
+  agentContext,
+  applyAgentResult,
+  applyChatAction,
+  applySharedChanges,
+  arousalStage,
+  calendarClock,
+  changePoints,
+  clockFrom,
+  currentAnchor,
+  elapsedMinutes,
+  emptyChatState,
+  emptyPerson,
+  normalizeProfile,
+  peopleRefs,
+  personaRows,
+  promptBlock,
+  reconcileOverlay,
+  resolveChatState,
+  resolveShared,
+  writeChatState,
+} from "../packages/modern-intimacy-tracker/core.mjs";
+import { activate } from "../packages/modern-intimacy-tracker/server.mjs";
+
+const msg = (id, role, activeSwipeIndex = 0) => ({ id, role, activeSwipeIndex });
+const AVA = "persona:ava";
+const KEN = "char:ken";
+const roster = [
+  { key: AVA, name: "Ava", role: "persona", present: true },
+  { key: KEN, name: "Ken", role: "character", present: true },
+];
+const { resolve } = peopleRefs(roster);
+
+function stateWith(people, extra = {}) {
+  const state = { ...emptyChatState(), ...extra };
+  for (const [key, values] of Object.entries(people))
+    state.people[key] = { ...emptyPerson(key === AVA ? "Ava" : "Ken"), ...values };
+  return state;
+}
+
+test("stages use hysteresis, so a bar hovering at a boundary keeps its stage", () => {
+  const profile = { ...DEFAULT_PROFILE };
+  // Heated starts at 65. Coming from Aroused, 66 isn't enough; 69 is.
+  assert.equal(arousalStage(66, profile, 2), 2);
+  assert.equal(arousalStage(69, profile, 2), 3);
+  // Back down: 63 stays Heated, 60 drops to Aroused.
+  assert.equal(arousalStage(63, profile, 3), 3);
+  assert.equal(arousalStage(60, profile, 3), 2);
+  // A wobble between 63 and 67 never flips it.
+  let stage = 3;
+  for (const value of [64, 67, 63, 66, 63, 67]) stage = arousalStage(value, profile, stage);
+  assert.equal(stage, 3);
+});
+
+test("On the edge starts right at the release threshold and Can't hold back at the top of the bar", () => {
+  const profile = { ...DEFAULT_PROFILE };
+  assert.equal(arousalStage(100, profile, 3), 4);
+  assert.equal(arousalStage(97, profile, 4), 4);
+  assert.equal(arousalStage(95, profile, 4), 3);
+  assert.equal(arousalStage(150, profile, 4), 5);
+  assert.equal(arousalStage(148, profile, 5), 5);
+});
+
+test("the agent's words become points; responsiveness scales gains only", () => {
+  const quick = { ...DEFAULT_PROFILE, responsiveness: 2 };
+  const person = emptyPerson("Ken");
+  assert.equal(changePoints("moderate", quick, person), 16);
+  assert.equal(changePoints("drop", quick, person), -8);
+  assert.equal(changePoints(40, quick, person), 0);
+  assert.equal(changePoints("enormous", quick, person), 0);
+  assert.equal(changePoints("strong", quick, { ...person, refractoryLeft: 5 }), 7.5);
+});
+
+test("with intimate mode off, the bar stops at the everyday ceiling and release is ignored", () => {
+  const start = stateWith({ [KEN]: { bar: 75, stage: 3 } });
+  const { state, summary } = applyAgentResult(
+    start,
+    { people: { p2: { arousal: "surge", release: "normal" } } },
+    { resolve },
+  );
+  assert.equal(state.people[KEN].bar, 80);
+  assert.equal(summary.releases, 0);
+  assert.match(state.notes[0], /intimate mode is off/);
+});
+
+test("a release needs On the edge and no refractory, then drops the bar, starts refractory and adds fatigue", () => {
+  const profiles = { [KEN]: { ...DEFAULT_PROFILE, releaseDrop: 50, refractoryMinutes: 30 } };
+  const start = stateWith(
+    { [AVA]: { bar: 60, stage: 2 }, [KEN]: { bar: 90, stage: 3 } },
+    { mode: true, participants: [AVA, KEN] },
+  );
+  const early = applyAgentResult(start, { people: { p2: { release: "normal" } } }, { resolve, profiles });
+  assert.equal(early.summary.releases, 0);
+  const done = applyAgentResult(
+    start,
+    { people: { p2: { arousal: "strong", release: "intense" } }, exertion: "high" },
+    { resolve, profiles },
+  );
+  const ken = done.state.people[KEN];
+  assert.equal(done.summary.releases, 1);
+  assert.equal(ken.bar, 52.5);
+  assert.equal(ken.refractoryLeft, 30);
+  assert.equal(ken.fatigue, 37.5);
+  assert.deepEqual(
+    done.shared.intimate.set.map((entry) => entry.key).sort(),
+    [`pair:${KEN}|${AVA}`, `person:${KEN}`].sort(),
+  );
+  const hot = { ...done.state, people: { ...done.state.people, [KEN]: { ...ken, bar: 120, stage: 4 } } };
+  const again = applyAgentResult(hot, { people: { p2: { release: "light" } } }, { resolve, profiles });
+  assert.equal(again.summary.releases, 0);
+  assert.match(again.state.notes.at(-1), /refractory/);
+});
+
+test("ending the scene marks anyone left on the edge as unfinished, cuts the bar and records last intimate", () => {
+  const start = stateWith(
+    {
+      [AVA]: { bar: 110, stage: 4 },
+      [KEN]: { bar: 40, stage: 2, releasedThisScene: true, overlay: [{ item: "shirt", state: "off", where: "" }] },
+    },
+    {
+      mode: true,
+      participants: [AVA, KEN],
+      position: { label: "on the sofa", placement: {}, contacts: [] },
+    },
+  );
+  const { state, shared, summary } = applyAgentResult(start, { mode: "off" }, { resolve });
+  assert.equal(summary.mode, "off");
+  assert.equal(state.mode, false);
+  assert.equal(state.position, null);
+  assert.equal(state.people[AVA].unfinished, true);
+  assert.equal(state.people[AVA].bar, 80);
+  assert.equal(state.people[KEN].unfinished, false);
+  assert.equal(shared.intimate.set.length, 3);
+  assert.equal(shared.intimate.set[0].note, "on the sofa");
+  assert.match(state.notes.join(" "), /still off or open/);
+});
+
+test("the mode switch follows the chat's setting: ask, auto or manual", () => {
+  const start = stateWith({ [AVA]: {}, [KEN]: {} });
+  assert.equal(applyAgentResult(start, { mode: "on" }, { resolve, agentMode: "ask" }).state.modeRequest, "on");
+  assert.equal(applyAgentResult(start, { mode: "on" }, { resolve, agentMode: "ask" }).state.mode, false);
+  assert.equal(applyAgentResult(start, { mode: "on" }, { resolve, agentMode: "auto" }).state.mode, true);
+  const manual = applyAgentResult(start, { mode: "on" }, { resolve, agentMode: "manual" }).state;
+  assert.equal(manual.mode, false);
+  assert.equal(manual.modeRequest, null);
+  const declined = applyChatAction(applyAgentResult(start, { mode: "on" }, { resolve }).state, {
+    type: "answerAsk",
+    yes: false,
+  }).state;
+  assert.equal(declined.askDeclined, true);
+  assert.equal(applyAgentResult(declined, { mode: "on" }, { resolve }).state.modeRequest, null);
+  const accepted = applyChatAction(applyAgentResult(start, { mode: "on" }, { resolve }).state, {
+    type: "answerAsk",
+    yes: true,
+  }).state;
+  assert.equal(accepted.mode, true);
+});
+
+test("outside a scene the bar drifts to baseline, at half speed while unfinished", () => {
+  const profiles = { [KEN]: { ...DEFAULT_PROFILE } };
+  const start = stateWith({ [KEN]: { bar: 70, stage: 3 } }, { clock: { abs: 1000, tod: 600, label: "" } });
+  const later = { abs: 1120, tod: 720, label: "" };
+  assert.equal(advanceState(start, { clock: later, profiles }).state.people[KEN].bar, 50);
+  const unfinished = stateWith(
+    { [KEN]: { bar: 70, stage: 3, unfinished: true } },
+    { clock: { abs: 1000, tod: 600, label: "" } },
+  );
+  assert.equal(advanceState(unfinished, { clock: later, profiles }).state.people[KEN].bar, 60);
+});
+
+test("each reply keeps its own scene; a swipe goes back to the reply before it", () => {
+  let messages = [msg("u1", "user"), msg("a1", "assistant")];
+  let doc = writeChatState({}, currentAnchor(messages), stateWith({ [KEN]: { bar: 20 } }), messages);
+  messages = [...messages, msg("u2", "user"), msg("a2", "assistant", 0)];
+  doc = writeChatState(
+    doc,
+    currentAnchor(messages),
+    stateWith({ [KEN]: { bar: 90 } }, { mode: true, position: { label: "on the bed", placement: {}, contacts: [] } }),
+    messages,
+  );
+  assert.equal(resolveChatState(doc, messages).state.position.label, "on the bed");
+  messages = [...messages.slice(0, -1), msg("a2", "assistant", 1)];
+  const swiped = resolveChatState(doc, messages);
+  assert.equal(swiped.anchor, "a1:0");
+  assert.equal(swiped.state.people[KEN].bar, 20);
+  assert.equal(swiped.state.position, null);
+});
+
+test("shared supplies follow swipes too, and the author's own edits always count", () => {
+  const messages = [msg("u1", "user"), msg("a1", "assistant", 0)];
+  let data = applySharedChanges(
+    {},
+    "c1",
+    messages,
+    { supplies: { add: [{ item: "Condoms", quantity: "3", holder: "nightstand" }] } },
+    { source: null, makeId: () => "s-aaaa1111" },
+  );
+  data = applySharedChanges(
+    data,
+    "c1",
+    messages,
+    { supplies: { update: [{ id: "s-aaaa1111", quantity: "2" }] } },
+    { source: { chatId: "c1", messageId: "a1", swipe: 0 } },
+  );
+  assert.equal(resolveShared(data, null, "c1", messages).supplies[0].quantity, "2");
+  const swiped = [msg("u1", "user"), msg("a1", "assistant", 1)];
+  assert.equal(resolveShared(data, null, "c1", swiped).supplies[0].quantity, "3");
+  // Another chat sees the newest change, whatever the first chat's swipe.
+  assert.equal(resolveShared(data, null, "c2", []).supplies[0].quantity, "2");
+});
+
+test("the prompt never shows numbers; mode off sends only arousal and last intimate", () => {
+  const off = stateWith({ [AVA]: { bar: 45, stage: 2 }, [KEN]: { bar: 10, stage: 0 } });
+  const intimate = [
+    {
+      key: `pair:${KEN}|${AVA}`,
+      people: [AVA, KEN],
+      clock: { abs: 1000, tod: null, label: "Fri 7 Mar 2025" },
+      scope: "group:g",
+      note: "",
+    },
+  ];
+  const block = promptBlock(
+    { ...off, clock: { abs: 1000 + 3 * 1440, tod: null, label: "" } },
+    { intimate, scope: "group:g" },
+  );
+  assert.match(block, /Ava: Aroused/);
+  assert.doesNotMatch(block, /- Ken:/);
+  assert.match(block, /Last intimate: Ava and Ken: Fri 7 Mar 2025 \(3 days ago\)/);
+  assert.doesNotMatch(block, /\b45\b|Position|Supplies/);
+
+  const on = stateWith(
+    {
+      [AVA]: { bar: 104, stage: 4, overlay: [{ item: "blouse", state: "open", where: "" }] },
+      [KEN]: { bar: 70, stage: 3, refractoryLeft: 4 },
+    },
+    {
+      mode: true,
+      participants: [AVA, KEN],
+      position: {
+        label: "on the sofa",
+        placement: { [AVA]: "on his lap" },
+        contacts: [{ a: KEN, partA: "hand", b: AVA, partB: "hip" }],
+      },
+    },
+  );
+  const full = promptBlock(on, {
+    supplies: [
+      { item: "Condoms", quantity: "2", holder: "wallet" },
+      { item: "Lube", quantity: "out", holder: "" },
+    ],
+    wrapFormat: "markdown",
+  });
+  assert.match(full, /^## Intimacy/);
+  assert.match(full, /Position: on the sofa/);
+  assert.match(full, /Ken's hand with Ava's hip/);
+  assert.match(full, /Ava: blouse open/);
+  assert.match(full, /Ava: On the edge/);
+  assert.match(full, /Ken: Heated \(afterglow\)/);
+  assert.match(full, /Supplies: Condoms \(2\), wallet\./);
+  assert.doesNotMatch(full, /Lube|\b104\b|\b70\b/);
+});
+
+test("the agent's context has stages and words, never the bar", () => {
+  const state = stateWith({ [AVA]: { bar: 104, stage: 4 }, [KEN]: { bar: 70, stage: 3 } }, { mode: true });
+  const context = agentContext(state, { roster });
+  const json = JSON.stringify(context);
+  assert.match(json, /"arousal":"On the edge"/);
+  assert.equal(context.people[0].canRelease, true);
+  assert.equal(context.people[1].canRelease, false);
+  assert.doesNotMatch(json, /104|"bar"/);
+});
+
+test("clothing changes drop out when the outfit no longer mentions the piece", () => {
+  const overlay = [
+    { item: "silk blouse", state: "open", where: "" },
+    { item: "heels", state: "off", where: "floor" },
+  ];
+  assert.deepEqual(
+    reconcileOverlay(overlay, "Silk blouse; pencil skirt").map((entry) => entry.item),
+    ["silk blouse"],
+  );
+  assert.equal(reconcileOverlay(overlay, "").length, 2);
+});
+
+test("profiles must keep their thresholds in order", () => {
+  assert.throws(() => normalizeProfile({ releaseThreshold: 60, everydayCeiling: 80 }, { strict: true }), /order/);
+  assert.equal(normalizeProfile({ releaseThreshold: 60, everydayCeiling: 80 }).releaseThreshold, 100);
+  assert.equal(normalizeProfile({ refractoryMinutes: 0.1 }, { strict: true }).refractoryMinutes, 0.1);
+});
+
+test("story time comes from the calendar's clock for the reply on screen", () => {
+  const calendar = {
+    clocks: {
+      c1: [
+        { date: "2025-03-07", time: "18:40", source: null },
+        { date: "2025-03-07", time: "21:00", source: { chatId: "c1", messageId: "a2", swipe: 0 } },
+      ],
+    },
+  };
+  const live = calendarClock(calendar, "c1", [msg("a2", "assistant", 0)]);
+  assert.equal(live.time, "21:00");
+  const swiped = calendarClock(calendar, "c1", [msg("a2", "assistant", 1)]);
+  assert.equal(swiped.time, "18:40");
+  assert.equal(elapsedMinutes(clockFrom(swiped), clockFrom(live)), 140);
+  assert.equal(elapsedMinutes(clockFrom(live), clockFrom(live)), 2);
+  assert.equal(elapsedMinutes(null, null), 5);
+});
+
+test("persona tracker rows are read for the reply on screen", () => {
+  const data = {
+    states: {
+      "a1:0": {
+        rows: [
+          { id: "outfit", value: "Grey hoodie; jeans" },
+          { id: "condition", value: "Not established" },
+        ],
+      },
+    },
+  };
+  assert.deepEqual(personaRows(data, [msg("a1", "assistant")]), { outfit: "Grey hoodie; jeans" });
+});
+
+// ── The server, against a small fake of Marinara's package runtime ──
+
+function fakeRuntime() {
+  const documents = new Map();
+  const messages = [msg("u1", "user"), msg("a1", "assistant", 0)];
+  const chat = { id: "c1", groupId: "g1", personaId: "ava", characterIds: ["ken"], metadata: "{}" };
+  let promptContributor = null;
+  let service = null;
+  const routes = {};
+  const store = {
+    async getById(packageId, id) {
+      const document = documents.get(`${packageId}/${id}`);
+      return document ? structuredClone(document) : null;
+    },
+    async create(input) {
+      const key = `${input.packageId}/${input.id}`;
+      if (documents.has(key)) throw new Error("exists");
+      documents.set(key, { ...structuredClone(input), revision: 1 });
+      return documents.get(key);
+    },
+    async update(input) {
+      const key = `${input.packageId}/${input.id}`;
+      const current = documents.get(key);
+      if (!current || current.revision !== input.expectedRevision) return null;
+      documents.set(key, { ...current, ...structuredClone(input), revision: current.revision + 1 });
+      return documents.get(key);
+    },
+  };
+  documents.set("modern-persona-tracker/modern-persona-tracker:chat:c1", {
+    kind: "modern-persona-tracker-state",
+    revision: 1,
+    data: {
+      states: {
+        "a1:0": {
+          rows: [
+            { id: "outfit", value: "Green wrap dress; heels" },
+            { id: "rest", value: "Up all night" },
+          ],
+        },
+      },
+    },
+  });
+  documents.set("modern-calendar/modern-calendar:group:g1", {
+    kind: "modern-calendar",
+    revision: 1,
+    data: { clocks: { c1: [{ date: "2025-03-07", time: "21:00", source: null }] } },
+  });
+  const context = {
+    package: { id: "modern-intimacy-tracker" },
+    api: {
+      registerService: (name, value) => {
+        service = value;
+        return async () => {};
+      },
+      registerPromptContext: (fn) => {
+        promptContributor = fn;
+        return async () => {};
+      },
+      registerPrivilegedRoutes: async (register) => {
+        await register({
+          get: (path, handler) => (routes[`GET ${path}`] = handler),
+          post: (path, handler) => (routes[`POST ${path}`] = handler),
+        });
+        return async () => {};
+      },
+      runtime: {
+        json: { parseJsonish: (text) => JSON.parse(text) },
+        logger: { error: () => {} },
+        persistence: {
+          documents: store,
+          getChat: async (id) => (id === chat.id ? chat : null),
+          listMessages: async () => messages,
+          withChatLock: async (id, fn) => fn(),
+          getGameState: async () => null,
+        },
+        resources: {
+          listPersonas: async () => [{ id: "ava", data: { name: "Ava" } }],
+          listCharacters: async () => [{ id: "ken", data: JSON.stringify({ name: "Ken" }) }],
+        },
+      },
+    },
+  };
+  const call = async (method, path, params, body) => {
+    let status = 200;
+    let payload = null;
+    const reply = {
+      status(code) {
+        status = code;
+        return reply;
+      },
+      send(value) {
+        payload = value;
+        return reply;
+      },
+    };
+    await routes[`${method} ${path}`]({ params, body }, reply);
+    return { status, payload };
+  };
+  return {
+    context,
+    chat,
+    messages,
+    documents,
+    call,
+    get service() {
+      return service;
+    },
+    get prompt() {
+      return promptContributor;
+    },
+  };
+}
+
+test("server: a full turn reads the other trackers, saves the scene and feeds the prompt", async () => {
+  const fake = fakeRuntime();
+  await activate(fake.context);
+  const agentContextInput = {
+    chatId: "c1",
+    chatMode: "roleplay",
+    persona: { name: "Ava" },
+    characters: [{ id: "ken", name: "Ken" }],
+    gameState: { presentCharacters: [{ characterId: "ken", name: "Ken", outfit: "White shirt; grey trousers" }] },
+  };
+  const agent = { type: "modern-intimacy-tracker" };
+
+  const prepared = await fake.service.prepareContext({ agent, context: agentContextInput });
+  assert.equal(prepared.intimateMode, "off");
+  assert.equal(prepared.personaCondition, "Up all night");
+  assert.deepEqual(
+    prepared.people.map((person) => person.name),
+    ["Ava", "Ken"],
+  );
+
+  // Auto mode, so the agent can open the scene itself.
+  await fake.call("POST", "/chats/:chatId/actions", { chatId: "c1" }, { type: "settings", agentMode: "auto" });
+  const reply = JSON.stringify({
+    mode: "on",
+    people: {
+      p1: { arousal: "strong", clothing: [{ item: "wrap dress", state: "open" }] },
+      p2: { arousal: "moderate", clothing: [{ item: "shirt", state: "off", where: "floor" }] },
+    },
+    position: {
+      label: "on the bed",
+      placement: { p1: "on her back", p2: "over her" },
+      contacts: [{ a: "p2", partA: "mouth", b: "p1", partB: "neck" }],
+    },
+    supplies: { add: [{ item: "Condoms", quantity: "3", holder: "nightstand" }] },
+  });
+  const finalized = await fake.service.finalizeResult({
+    agent,
+    context: agentContextInput,
+    result: { success: true, type: "context_injection", data: { text: reply } },
+  });
+  assert.equal(finalized.data.text, "");
+  assert.equal(finalized.data.diagnostics.mode, "on");
+
+  const panel = (await fake.call("GET", "/chats/:chatId/state", { chatId: "c1" })).payload;
+  assert.equal(panel.mode, true);
+  assert.equal(panel.position.label, "on the bed");
+  assert.equal(panel.clock.label, "Fri 7 Mar 2025, 21:00");
+  const ken = panel.people.find((person) => person.key === "char:ken");
+  assert.equal(ken.outfit.text, "White shirt; grey trousers");
+  assert.equal(ken.overlay[0].item, "shirt");
+  assert.equal(panel.people.find((person) => person.key === "persona:ava").outfit.source, "Persona Tracker");
+  assert.equal(panel.supplies[0].item, "Condoms");
+
+  const block = await fake.prompt({
+    chatId: "c1",
+    mode: "roleplay",
+    chatMeta: { enableAgents: true, activeAgentIds: ["modern-intimacy-tracker"] },
+    wrapFormat: "xml",
+  });
+  assert.match(block, /^<intimacy_state>/);
+  assert.match(block, /Position: on the bed/);
+  assert.match(block, /Supplies: Condoms \(3\), nightstand/);
+  assert.doesNotMatch(block, /\b\d{2,3}\b(?! ?\))/u);
+
+  // The author's edits: a bar value, a profile, and switching the mode off writes last intimate.
+  const edited = await fake.call(
+    "POST",
+    "/chats/:chatId/actions",
+    { chatId: "c1" },
+    { type: "setPerson", key: "char:ken", bar: 120 },
+  );
+  assert.equal(edited.payload.people.find((person) => person.key === "char:ken").stage, "On the edge");
+  const badProfile = await fake.call(
+    "POST",
+    "/chats/:chatId/actions",
+    { chatId: "c1" },
+    { type: "profile", key: "char:ken", profile: { everydayCeiling: 120 } },
+  );
+  assert.equal(badProfile.status, 400);
+  await fake.call(
+    "POST",
+    "/chats/:chatId/actions",
+    { chatId: "c1" },
+    { type: "profile", key: "char:ken", profile: { responsiveness: 1.5, refractoryMinutes: 0.25 } },
+  );
+  const off = (await fake.call("POST", "/chats/:chatId/actions", { chatId: "c1" }, { type: "setMode", on: false }))
+    .payload;
+  assert.equal(off.mode, false);
+  assert.equal(off.people.find((person) => person.key === "char:ken").unfinished, true);
+  assert.ok(off.intimate.some((entry) => entry.key === "pair:char:ken|persona:ava"));
+  assert.equal(off.people.find((person) => person.key === "char:ken").profile.responsiveness, 1.5);
+
+  // Keep this story separate: its supplies move to a document of its own, starting empty.
+  const separate = (await fake.call("POST", "/chats/:chatId/actions", { chatId: "c1" }, { type: "separate", on: true }))
+    .payload;
+  assert.equal(separate.settings.separate, true);
+  assert.equal(separate.supplies.length, 0);
+  assert.equal(separate.people.find((person) => person.key === "char:ken").profile.responsiveness, 1.5);
+});
+
+test("last-intimate entries keep the names, so another chat can show who it was", () => {
+  const start = stateWith(
+    { [AVA]: { bar: 60, stage: 2 }, [KEN]: { bar: 105, stage: 4 } },
+    { mode: true, participants: [AVA, KEN] },
+  );
+  const { shared } = applyAgentResult(start, { people: { p2: { release: "normal" } } }, { resolve });
+  const data = applySharedChanges({}, "c1", [], shared, { source: null, scope: "group:g" });
+  const seen = resolveShared(data, null, "c2", []).intimate.find((entry) => entry.people.length === 2);
+  assert.deepEqual(seen.names, { [KEN]: "Ken", [AVA]: "Ava" });
+});

@@ -1,0 +1,128 @@
+# Modern Intimacy Tracker
+
+Keeps intimate scenes consistent in Roleplay chats between adult characters. It tracks the position and points of contact, clothing that is off or out of place, how aroused and how tired each person is, release and refractory, supplies, and when people were last intimate. The model gets named stages, never numbers.
+
+## Set up a chat
+
+1. Install **Modern Intimacy Tracker** from **Agents**, then restart Marinara.
+2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Intimacy Tracker**. Choose its connection.
+3. Open the tracker window. The **Modern Intimacy Tracker** section has a card for your persona and each character.
+
+It needs no other tracker. It works best with these Modern packages:
+
+- **Modern Persona Tracker**, for your persona's outfit;
+- **Modern Calendar**, for story time;
+- Marinara's **Character Tracker**, for the characters' outfits.
+
+## Intimate mode
+
+The switch at the top decides what the tracker does.
+
+| | Off | On |
+| --- | --- | --- |
+| Arousal | Tracked, but never above the person's everyday ceiling. Release can't happen. | Tracked up to the can't-hold point. Release is possible from the release threshold. |
+| Position, clothing, supplies | Not tracked or sent | Tracked and sent |
+| What the model sees | Arousal stages, and when they were last intimate | The whole scene |
+
+You can flip the switch at any time. The menu beside it says what the tracker may do:
+
+- **Ask me** (the default): when a reply starts an intimate scene, the section asks "Start intimate mode?". Nothing changes until you answer. If you say no, it asks again only when a new scene starts.
+- **Switch on its own**: the tracker turns the mode on itself.
+- **Only I switch it**: the tracker never turns it on.
+
+Under the first two, the tracker also turns the mode off when the scene clearly ends.
+
+When a scene ends:
+
+- anyone left On the edge without release is marked **Unfinished**;
+- every bar is cut back to the person's everyday ceiling;
+- the position is cleared;
+- **Last intimate** is written for everyone who took part.
+
+## Arousal
+
+Each card has an arousal bar from 0 to 150, with marks at the everyday ceiling (only while the mode is off), the release threshold and the can't-hold point. Drag it to correct it.
+
+The model never sees the number, only a stage:
+
+| Stage | From |
+| --- | --- |
+| Calm | 0 |
+| Interested | 20 |
+| Aroused | 40 |
+| Heated | 65 |
+| On the edge | the release threshold |
+| Can't hold back | the can't-hold point |
+
+The middle stages move with the person's release threshold.
+
+- **Stages don't flicker.** The bar has to pass a boundary by 4 points to move up, and fall 4 points below it to move back down. On the edge and Can't hold back start right at their threshold. A value you set yourself takes its stage straight away.
+- **The tracker doesn't give numbers either.** It reports each change as a word, such as slight, moderate or surge. The package turns the word into points.
+- **Afterglow** shows while refractory runs. Release can't happen then, and arousal builds at a quarter of the speed. End it early with the × on its chip.
+- **Unfinished** marks someone left on the edge. Their bar falls back at half speed until it's near their baseline. Toggle it on the card.
+- Outside a scene, the bar drifts back toward the person's baseline as story time passes.
+
+## Profiles
+
+Open **Profile** on a card to set how that person responds. A profile is shared by every chat the person is in, and the tracker never changes it.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| Baseline | Where the bar rests. Higher means more often interested unprompted. | 10 |
+| Responsiveness | How fast arousal builds once things start. | ×1 |
+| Everyday ceiling | The hard cap while intimate mode is off. | 80 |
+| Release threshold | Release is possible from here, never automatic. | 100 |
+| Can't-hold point | Past this, the next reply practically requires release. | 150 |
+| Post-release drop | The share of the bar lost at release. | 70% |
+| Refractory | Story-time cooldown after release, in seconds, minutes or hours. | 20 minutes |
+| Fatigue per release | The fatigue a normal release adds. | 20 |
+| Fatigue recovery | The fatigue lost per story hour. | 10 |
+
+The thresholds must stay in order: baseline below the everyday ceiling, the ceiling at or below the release threshold, and the release threshold below the can't-hold point.
+
+Turn off **Track this person** for anyone the tracker should leave alone. It never tracks anyone the story shows to be under 18.
+
+## Fatigue
+
+Fatigue goes from 0 to 100. The model sees it as Fresh, Tired, Spent or Exhausted.
+
+- A release adds the person's fatigue per release, scaled by how intense it was and how demanding the position was.
+- From Spent on, arousal builds at half speed.
+- Fatigue wears off with story time, and sleep resets it.
+- The tracker reads your persona's Condition and Sleep & food rows from Modern Persona Tracker, so it knows when your persona was already worn out. It never writes to them.
+
+## Position and clothing
+
+While intimate mode is on, the section shows the position:
+
+- a short name for it;
+- where each person is;
+- the points of contact.
+
+The tracker checks the position first on every reply. Edit any part of it, or lock it.
+
+Clothing is never copied. Each card shows the outfit from Modern Persona Tracker or Character Tracker, and lists only what is off, open, pushed aside or half off on top of it, with where it ended up. When the outfit no longer names a piece, that piece is dropped from the list. If clothes are still off when the scene ends, the section reminds you to clear them, or to check that the other trackers show the new outfits.
+
+## Supplies and last intimate
+
+**Supplies** lists things kept for intimacy, with how many and who has them or where they are. The tracker adds and uses them up during scenes, and you can edit, lock or delete them.
+
+**Last intimate** records when each person, and each pair, was last intimate. It's shown as a date, and as "3 days ago" within the same story.
+
+Both lists are shared by every chat. Turn on **Keep this story's supplies and last-intimate records separate** under **Settings** to give a story its own lists. Profiles and custom fields stay shared either way.
+
+## Custom fields
+
+Under **Custom fields**, add your own fields for the whole scene or for each person. A field holds text, a number from 0 to 100, or yes/no. For each field you choose:
+
+- whether the tracker may update it;
+- whether the model sees it only in a scene, or always;
+- a hint that tells the tracker what it means.
+
+## Swipes
+
+Each reply keeps its own scene. Swiping to another reply, or deleting it, takes that reply's changes away. That includes supplies and last-intimate entries the tracker wrote. Your own edits stay.
+
+## Using another device
+
+Editing uses Marinara's protected package routes. On the computer running Marinara it works as is. On another device, enter the Engine's Admin Secret under **Settings → Advanced → Admin Access**.

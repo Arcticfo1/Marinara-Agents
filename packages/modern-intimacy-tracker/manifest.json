@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 2,
+  "capabilityApi": {
+    "major": 1,
+    "minor": 14
+  },
+  "builtAgainst": {
+    "engineVersion": "2.5.3",
+    "engineCommit": "743be3a04298f1286cf2120dda72fd12ec5badc5"
+  },
+  "id": "modern-intimacy-tracker",
+  "name": "Modern Intimacy Tracker",
+  "version": "0.1.0",
+  "description": "Keeps intimate-scene continuity for your persona and the characters: position, clothing out of place, arousal and fatigue as stages, release and refractory, supplies and when they were last intimate. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
+  "engine": {
+    "min": "2.5.0",
+    "maxExclusive": "3.0.0"
+  },
+  "kind": [
+    "agent"
+  ],
+  "entrypoints": {
+    "agents": "agents.json",
+    "server": "server.mjs",
+    "client": "client.js"
+  },
+  "contributions": {
+    "slots": [
+      "roleplay-tracker",
+      "tracker-panel"
+    ]
+  },
+  "files": [
+    {
+      "path": "agents.json",
+      "sha256": "21339c47106fb81fff9d93bd8ee961cbe090069f72445f101332c58cff49dd34",
+      "bytes": 8293
+    },
+    {
+      "path": "server.mjs",
+      "sha256": "2bb2b65bc35609f5da5171f7597fc2d5f1576629bfc948ac4ee535998920f29e",
+      "bytes": 26144
+    },
+    {
+      "path": "core.mjs",
+      "sha256": "1d1253089dec4b7a12350d11c355ed6fa24d0713f91af9babd93cf8b3f565d86",
+      "bytes": 61181
+    },
+    {
+      "path": "client.js",
+      "sha256": "c04bd23ade324a12d954372c79feba966ab31b5caa25c41998f25c1c73ada958",
+      "bytes": 55029
+    }
+  ],
+  "permissions": [
+    "agent-runtime",
+    "chat-read",
+    "prompt-context",
+    "routes",
+    "storage",
+    "ui"
+  ],
+  "restartRequired": true
+}

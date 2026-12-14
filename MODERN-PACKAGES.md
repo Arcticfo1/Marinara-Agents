@@ -5,6 +5,7 @@ This fork of `Pasta-Devs/Marinara-Agents` adds our own packages to the official 
 | Package | Folder |
 | --- | --- |
 | Modern Calendar | `packages/modern-calendar` |
+| Modern Intimacy Tracker | `packages/modern-intimacy-tracker` |
 | Modern Persona Tracker | `packages/modern-persona-tracker` |
 
 ## Point Marinara at this catalog
@@ -24,7 +25,7 @@ When Marinara moves to a new major version (3.x), change `v2` to `v3` in that li
 ```
 npm ci
 node scripts/build-modern-packages.mjs
-node --test tests/modern-calendar.test.mjs tests/modern-persona-tracker.test.mjs
+node --test tests/modern-calendar.test.mjs tests/modern-intimacy-tracker.test.mjs tests/modern-persona-tracker.test.mjs
 ```
 
 The build updates each package's manifest hashes, its locale file, the ZIP under `artifacts/` and the catalog, notes and store files. Commit all of them together, then push to `main`. GitHub's raw file cache can take about five minutes to show the new catalog.
