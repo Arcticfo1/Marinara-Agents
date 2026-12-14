@@ -16,6 +16,7 @@ import {
   elapsedMinutes,
   emptyChatState,
   emptyPerson,
+  hasSource,
   normalizeProfile,
   peopleRefs,
   personaRows,
@@ -23,6 +24,7 @@ import {
   reconcileOverlay,
   resolveChatState,
   resolveShared,
+  resolveTurnBase,
   writeChatState,
 } from "../packages/modern-intimacy-tracker/core.mjs";
 import { activate } from "../packages/modern-intimacy-tracker/server.mjs";
@@ -558,4 +560,100 @@ test("every Modern agent runs in its own request, so a shared one can't outgrow 
       assert.equal(agent.defaultSettings.batchWithOtherAgents, false, id);
     }
   }
+});
+
+test("a rerun of a reply replaces its arousal change instead of adding it again", () => {
+  const messages = [msg("u1", "user"), msg("a1", "assistant")];
+  let doc = writeChatState(undefined, "base", stateWith({ [KEN]: { bar: 15, stage: 0 } }), messages);
+  const run = () => {
+    const { state } = resolveTurnBase(doc, messages);
+    const applied = applyAgentResult(
+      advanceState(state, { roster }).state,
+      { people: { p2: { arousal: "strong" } } },
+      { resolve },
+    );
+    doc = writeChatState(doc, currentAnchor(messages), applied.state, messages);
+    return resolveChatState(doc, messages).state.people[KEN].bar;
+  };
+  const first = run();
+  assert.ok(first > 25 && first <= 30);
+  assert.equal(run(), first);
+  assert.equal(run(), first);
+});
+
+test("a rerun replaces the supplies that reply used, and takes them back if it uses none", () => {
+  const messages = [msg("u1", "user"), msg("a1", "assistant")];
+  const source = { chatId: "c", messageId: "a1", swipe: 0 };
+  let data = applySharedChanges(undefined, "c", messages, { supplies: { add: [{ item: "Condoms", quantity: "3" }] } });
+  const id = resolveShared(data, null, "c", messages).supplies[0].id;
+  const quantity = () => resolveShared(data, null, "c", messages).supplies[0].quantity;
+  const useOne = () => {
+    const seen = resolveShared(data, null, "c", messages, { exclude: source }).supplies[0];
+    data = applySharedChanges(
+      data,
+      "c",
+      messages,
+      { supplies: { update: [{ id, quantity: String(Number(seen.quantity) - 1) }] } },
+      { source },
+    );
+  };
+  useOne();
+  assert.equal(quantity(), "2");
+  useOne();
+  assert.equal(quantity(), "2");
+  assert.ok(hasSource(data, source));
+  data = applySharedChanges(data, "c", messages, {}, { source });
+  assert.equal(quantity(), "3");
+  assert.ok(!hasSource(data, source));
+});
+
+test("outside intimate mode a gain is at most strong", () => {
+  const person = emptyPerson("Ken");
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, person, { modeOn: false }), 15);
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, person, { modeOn: true }), 25);
+  assert.equal(changePoints("drop a lot", DEFAULT_PROFILE, person, { modeOn: false }), -20);
+});
+
+test("each reply records whether arousal is rising, steady or cooling", () => {
+  const start = stateWith({ [KEN]: { bar: 20, stage: 1 } });
+  const up = applyAgentResult(
+    advanceState(start, { roster }).state,
+    { people: { p2: { arousal: "moderate" } } },
+    { resolve },
+  ).state;
+  assert.equal(up.people[KEN].trend, "rising");
+  const flat = applyAgentResult(advanceState(up, { roster }).state, {}, { resolve }).state;
+  assert.equal(flat.people[KEN].trend, "steady");
+  const down = applyAgentResult(
+    advanceState(flat, { roster }).state,
+    { people: { p2: { arousal: "drop" } } },
+    { resolve },
+  ).state;
+  assert.equal(down.people[KEN].trend, "cooling");
+});
+
+test("the prompt explains each stage and how the person shows it, still without numbers", () => {
+  const state = stateWith({
+    [AVA]: { bar: 70, stage: 3, trend: "rising" },
+    [KEN]: { bar: 30, stage: 1, trend: "cooling" },
+  });
+  const block = promptBlock(state, {
+    profiles: {
+      [AVA]: { ...DEFAULT_PROFILE, expression: "hints", expressionNote: "gets talkative." },
+      [KEN]: { ...DEFAULT_PROFILE, expression: "hidden" },
+    },
+  });
+  assert.match(block, /how much each person wants intimacy right now/);
+  assert.match(
+    block,
+    /Ava: Heated, rising\. Wants it badly; hard to think of much else\. Shows it: drops subtle hints and waits for the other to act; gets talkative\./,
+  );
+  assert.match(block, /Ken: Interested, cooling\. A pleasant pull of attraction\. Shows it: carries on as normal/);
+  assert.doesNotMatch(block, /\d/);
+});
+
+test("how someone shows it must come from the list", () => {
+  assert.throws(() => normalizeProfile({ expression: "loud" }, { strict: true }), /how they show it/);
+  assert.equal(normalizeProfile({ expression: "loud" }).expression, "");
+  assert.equal(normalizeProfile({ expression: "bold", expressionNote: "  grins  " }).expressionNote, "grins");
 });

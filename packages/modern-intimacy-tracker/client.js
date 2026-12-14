@@ -32,6 +32,13 @@
     { key: "fatiguePerRelease", label: "Fatigue per release", min: 0, max: 100, step: 1, help: "Fatigue a normal release adds." },
     { key: "fatigueRecovery", label: "Fatigue recovery", min: 0, max: 100, step: 1, help: "Fatigue lost per story hour." },
   ];
+  const EXPRESSION_OPTIONS = [
+    ["", "Not set: left to the story"],
+    ["bold", "Bold: may make the first move"],
+    ["hints", "Hints: subtle, waits for them"],
+    ["hidden", "Hidden: acts normal until asked"],
+    ["flustered", "Flustered: tries to hide it"],
+  ];
   const REFRACTORY_UNITS = [
     ["seconds", 1 / 60],
     ["minutes", 1],
@@ -662,6 +669,27 @@
       const grid = el("div", { class: "profile-grid" });
       const tracked = el("input", { type: "checkbox", checked: profile.tracked, id: `tracked-${person.key}`, on: { change: (event) => { profile.tracked = event.target.checked; } } });
       grid.append(el("label", { class: "small", htmlFor: `tracked-${person.key}`, text: "Track this person" }), tracked);
+      const expression = el("select", {
+        id: `expression-${person.key}`,
+        style: { gridColumn: "1 / -1" },
+        on: { change: (event) => { profile.expression = event.target.value; this.markDirty(); } },
+      });
+      for (const [value, text] of EXPRESSION_OPTIONS) expression.append(el("option", { value, text, selected: (profile.expression ?? "") === value }));
+      grid.append(
+        el("label", { class: "small", htmlFor: `expression-${person.key}`, style: { gridColumn: "1 / -1" }, text: "How they show it" }),
+        expression,
+        el("input", {
+          type: "text",
+          id: `expression-note-${person.key}`,
+          maxLength: 160,
+          value: profile.expressionNote ?? "",
+          placeholder: "Your own words, e.g. gets clingy",
+          "aria-label": "How they show it, in your words",
+          style: { gridColumn: "1 / -1" },
+          on: { input: (event) => { profile.expressionNote = event.target.value; this.markDirty(); } },
+        }),
+        el("span", { class: "note help", text: "How they act on their own arousal outside a scene. The model reads this with their stage." }),
+      );
       for (const spec of PROFILE_INPUTS) {
         const id = `${spec.key}-${person.key}`;
         grid.append(

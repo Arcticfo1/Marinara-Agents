@@ -28,7 +28,9 @@ import {
   personaRows,
   profileOf,
   promptBlock,
+  hasSource,
   resolveChatState,
+  resolveTurnBase,
   resolveShared,
   storyScope,
   writeChatState,
@@ -175,7 +177,7 @@ function createRepository(runtime) {
     return chat;
   }
 
-  async function sharedFor(chat, messages) {
+  async function sharedFor(chat, messages, { exclude = null } = {}) {
     const scope = storyScope(chat);
     const global = await readDocument(GLOBAL_DOCUMENT_ID, SHARED_KIND, emptySharedDocument);
     const separate = isSeparate(global.data, scope);
@@ -184,7 +186,7 @@ function createRepository(runtime) {
       scope,
       separate,
       global,
-      resolved: resolveShared(global.data, scoped?.data ?? null, chat.id, messages),
+      resolved: resolveShared(global.data, scoped?.data ?? null, chat.id, messages, { exclude }),
     };
   }
 
@@ -291,14 +293,21 @@ function createRepository(runtime) {
     return { roster, personaCondition: [rows.condition, rows.rest].filter(Boolean).join("; ") };
   }
 
+  /**
+   * An agent turn on the newest reply. It starts from the state before that reply, and from the shared records
+   * without what that reply wrote, so a rerun replaces the reply's changes instead of adding them again.
+   */
   async function prepareTurn(chatId, agentContextInput) {
     const snap = await snapshot(chatId);
-    const [{ roster, personaCondition }, clock] = await Promise.all([
+    const source = currentSource(snap.chat.id, snap.messages);
+    const [{ roster, personaCondition }, clock, shared] = await Promise.all([
       turnRoster(snap.chat, snap.messages, agentContextInput),
       storyClock(snap.chat, snap.messages),
+      sharedFor(snap.chat, snap.messages, { exclude: source }),
     ]);
-    const { state } = advanceState(snap.state, { roster, clock, profiles: snap.shared.resolved.profiles });
-    return { ...snap, roster, personaCondition, advanced: state };
+    const base = resolveTurnBase(snap.stored.data, snap.messages).state;
+    const { state } = advanceState(base, { roster, clock, profiles: shared.resolved.profiles });
+    return { ...snap, shared, source, roster, personaCondition, advanced: state };
   }
 
   async function agentInput(chatId, agentContextInput) {
@@ -317,12 +326,13 @@ function createRepository(runtime) {
   async function writeShared(chat, messages, changes, options) {
     const empty = !(changes.supplies?.add?.length || changes.supplies?.update?.length || changes.supplies?.remove?.length ||
       changes.supplies?.lock?.length || changes.intimate?.set?.length || changes.intimate?.remove?.length);
-    if (empty) return;
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
       const scope = storyScope(chat);
       const global = await readDocument(GLOBAL_DOCUMENT_ID, SHARED_KIND, emptySharedDocument);
       const separate = isSeparate(global.data, scope);
       const target = separate ? await readDocument(scopeDocumentId(scope), SHARED_KIND, emptySharedDocument) : global;
+      // With no changes, write only to take back what an earlier run of this reply wrote.
+      if (empty && !hasSource(target.data, options?.source)) return;
       const data = applySharedChanges(target.data, chat.id, messages, changes, { ...options, scope });
       const id = separate ? scopeDocumentId(scope) : GLOBAL_DOCUMENT_ID;
       if (await saveDocument(id, SHARED_KIND, data, target.revision, separate ? "Modern Intimacy Tracker records for one story" : "Modern Intimacy Tracker shared records")) return;
@@ -359,7 +369,7 @@ function createRepository(runtime) {
       });
       // Saving every turn, changes or not, pins this swipe to the state it was written with and lets time pass.
       await saveChat(turn.chat, turn.stored, writeChatState(turn.stored.data, turn.anchor, applied.state, turn.messages));
-      await writeShared(turn.chat, turn.messages, applied.shared, { source: currentSource(turn.chat.id, turn.messages) });
+      await writeShared(turn.chat, turn.messages, applied.shared, { source: turn.source });
       return { anchor: turn.anchor, ...applied.summary };
     });
   }

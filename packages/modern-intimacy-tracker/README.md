@@ -57,7 +57,19 @@ The model never sees the number, only a stage:
 The middle stages move with the person's release threshold.
 
 - **Stages don't flicker.** The bar has to pass a boundary by 4 points to move up, and fall 4 points below it to move back down. On the edge and Can't hold back start right at their threshold. A value you set yourself takes its stage straight away.
-- **The tracker doesn't give numbers either.** It reports each change as a word, such as slight, moderate or surge. The package turns the word into points.
+- **The tracker doesn't give numbers either.** It reports each reply's change as one word, and the package turns the word into points:
+
+  | Word | For | Points |
+  | --- | --- | --- |
+  | slight | a glance, a compliment, a passing thought | +3 |
+  | moderate | flirting, teasing, a lingering touch, a light kiss | +8 |
+  | strong | deep kissing, hands roaming, sustained close contact | +15 |
+  | surge | explicit sexual touch, only in intimate mode | +25 |
+  | drop | the moment cools, or ordinary talk with nothing charged | −8 |
+  | drop a lot | an interruption, awkwardness, pain, fear, bad news | −20 |
+
+  Gains are multiplied by the person's responsiveness. With intimate mode off, a gain is never more than strong.
+- **The model sees what a stage means and where it's heading.** Each line has the stage, whether it's rising or cooling, a short meaning such as "wants it badly; hard to think of much else", and, outside a scene, how the person shows it.
 - **Afterglow** shows while refractory runs. Release can't happen then, and arousal builds at a quarter of the speed. End it early with the × on its chip.
 - **Unfinished** marks someone left on the edge. Their bar falls back at half speed until it's near their baseline. Toggle it on the card.
 - Outside a scene, the bar drifts back toward the person's baseline as story time passes.
@@ -77,6 +89,7 @@ Open **Profile** on a card to set how that person responds. A profile is shared 
 | Refractory | Story-time cooldown after release, in seconds, minutes or hours. | 20 minutes |
 | Fatigue per release | The fatigue a normal release adds. | 20 |
 | Fatigue recovery | The fatigue lost per story hour. | 10 |
+| How they show it | How they act on their own arousal outside a scene: Bold (may make the first move), Hints (subtle, waits for the other), Hidden (acts normal, but responds at once if asked) or Flustered (tries to hide it). Add your own words below it, such as "gets clingy and talkative". | Not set |
 
 The thresholds must stay in order: baseline below the everyday ceiling, the ceiling at or below the release threshold, and the release threshold below the can't-hold point.
 
@@ -122,6 +135,8 @@ Under **Custom fields**, add your own fields for the whole scene or for each per
 ## Swipes
 
 Each reply keeps its own scene. Swiping to another reply, or deleting it, takes that reply's changes away. That includes supplies and last-intimate entries the tracker wrote. Your own edits stay.
+
+Rerunning the trackers on a reply replaces what the tracker wrote for that reply; it doesn't add the same changes again. A change you made in the panel on that same reply is replaced too, so make corrections after the rerun.
 
 ## Using another device
 
