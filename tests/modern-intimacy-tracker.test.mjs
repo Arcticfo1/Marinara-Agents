@@ -549,3 +549,13 @@ test("last-intimate entries keep the names, so another chat can show who it was"
   const seen = resolveShared(data, null, "c2", []).intimate.find((entry) => entry.people.length === 2);
   assert.deepEqual(seen.names, { [KEN]: "Ken", [AVA]: "Ava" });
 });
+
+test("every Modern agent runs in its own request, so a shared one can't outgrow a local model's context", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const id of ["modern-calendar", "modern-persona-tracker", "modern-intimacy-tracker"]) {
+    const raw = JSON.parse(await readFile(new URL(`../packages/${id}/agents.json`, import.meta.url), "utf8"));
+    for (const agent of Array.isArray(raw) ? raw : (raw.agents ?? [raw])) {
+      assert.equal(agent.defaultSettings.batchWithOtherAgents, false, id);
+    }
+  }
+});

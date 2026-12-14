@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 — 2026-12-14
+
+- The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.
+
 ## 0.1.3 — 2026-12-06
 
 - Three new tracker rows from the original plan: **Sleep & food**, **Speaking** and **Unanswered messages**. Location stays with World State.

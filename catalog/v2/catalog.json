@@ -3097,7 +3097,7 @@
         },
         "id": "modern-calendar",
         "name": "Modern Calendar",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "description": "One calendar for your persona and the characters: the story date, time, place and weather, plans, birthdays and weekly routines, shared by the chats of a story, all in one agent call. Takes the place of World State. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3120,8 +3120,8 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "33e9351414dbc84f519006342772db16f85bfdbb12e31fb8757771885a5701c9",
-            "bytes": 6884
+            "sha256": "f742c1b586c547c473270d69063075700d8f08d6efe3f97a410e5b4943c26427",
+            "bytes": 6921
           },
           {
             "path": "server.mjs",
@@ -3151,9 +3151,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.2.0.zip",
-        "sha256": "2916ed9a27e60736c3c88435c510373b646fb9c75d39ed7da0907c3658999259",
-        "bytes": 117629
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.2.1.zip",
+        "sha256": "d28dcc04c7cb06908e0fa5b0b48c94e35b786588c0bb599db0cf55a5356009b7",
+        "bytes": 117666
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-calendar/README.md"
     },
@@ -3170,7 +3170,7 @@
         },
         "id": "modern-intimacy-tracker",
         "name": "Modern Intimacy Tracker",
-        "version": "0.1.0",
+        "version": "0.1.1",
         "description": "Keeps intimate-scene continuity for your persona and the characters: position, clothing out of place, arousal and fatigue as stages, release and refractory, supplies and when they were last intimate. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3193,8 +3193,8 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "21339c47106fb81fff9d93bd8ee961cbe090069f72445f101332c58cff49dd34",
-            "bytes": 8293
+            "sha256": "86de1ef5b7275636ee02e14bdbf3fea43f74eea880ac29ac32503e6f574a8a1f",
+            "bytes": 8330
           },
           {
             "path": "server.mjs",
@@ -3224,9 +3224,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-intimacy-tracker-0.1.0.zip",
-        "sha256": "3184ad25c54f082c17e52589db6f6e5121077e02486869796f89b10132fff623",
-        "bytes": 152791
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-intimacy-tracker-0.1.1.zip",
+        "sha256": "c5d9e76180d54a4d05049bfef3e82759f9e35e7f8b40265c75c7b9eb169d08fa",
+        "bytes": 152828
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-intimacy-tracker/README.md"
     },
@@ -3243,7 +3243,7 @@
         },
         "id": "modern-persona-tracker",
         "name": "Modern Persona Tracker",
-        "version": "0.1.3",
+        "version": "0.1.4",
         "description": "Keeps your persona's outfit, condition, sleep and meals, activity, belongings, language and unanswered messages, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3266,8 +3266,8 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "c6494b4431ff126eb16c04cf3736f79314521e23500e92dbd7d445a23c5b769b",
-            "bytes": 5789
+            "sha256": "b10ab3218d2ae6a2a834a8a23f473ad6d97a51033b781e6152c5040290a50462",
+            "bytes": 5826
           },
           {
             "path": "server.mjs",
@@ -3297,9 +3297,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-persona-tracker-0.1.3.zip",
-        "sha256": "421c01a1d602f7d422c418fc5abf20eaa77c8232a56128c80114af5e0b143bde",
-        "bytes": 55981
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-persona-tracker-0.1.4.zip",
+        "sha256": "2a8885d14de1d639395989ea21f4a7b4743d4e84ad298688d2468ab361a1ec1a",
+        "bytes": 56018
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-persona-tracker/README.md"
     },

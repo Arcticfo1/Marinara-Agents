@@ -10,7 +10,7 @@
   },
   "id": "modern-persona-tracker",
   "name": "Modern Persona Tracker",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Keeps your persona's outfit, condition, sleep and meals, activity, belongings, language and unanswered messages, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
   "engine": {
     "min": "2.5.0",
@@ -33,8 +33,8 @@
   "files": [
     {
       "path": "agents.json",
-      "sha256": "c6494b4431ff126eb16c04cf3736f79314521e23500e92dbd7d445a23c5b769b",
-      "bytes": 5789
+      "sha256": "b10ab3218d2ae6a2a834a8a23f473ad6d97a51033b781e6152c5040290a50462",
+      "bytes": 5826
     },
     {
       "path": "server.mjs",

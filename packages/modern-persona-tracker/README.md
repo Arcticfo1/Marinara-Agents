@@ -5,7 +5,7 @@ Keeps track of your persona's physical state in Roleplay chats and gives it to t
 ## Set up a chat
 
 1. Install **Modern Persona Tracker** from **Agents**, then restart Marinara.
-2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Persona Tracker**. Choose its connection.
+2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Persona Tracker**. Choose its connection. It runs in its own request rather than sharing one with other agents: leave **Batch with other agents** off.
 3. Open the tracker window. The **Modern Persona Tracker** section shows the rows.
 
 It needs no other tracker. Its rows go into the prompt on their own.

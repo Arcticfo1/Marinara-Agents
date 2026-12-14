@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-12-14
+
+- The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.
+
 ## 0.2.0 — 2026-12-10
 
 - The calendar now keeps the scene's location, weather and temperature as well as the date and time, and shows them to the model. One agent call covers what the calendar and World State did with two, so a chat can drop World State.

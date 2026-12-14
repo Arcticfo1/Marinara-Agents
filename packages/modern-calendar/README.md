@@ -5,7 +5,7 @@ One calendar for your persona and the characters of a Roleplay chat. It keeps th
 ## Set up a chat
 
 1. Install **Modern Calendar** from **Agents**, then restart Marinara.
-2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Calendar**. Choose its connection.
+2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Calendar**. Choose its connection. It runs in its own request rather than sharing one with other agents: leave **Batch with other agents** off.
 3. Open the tracker window. The **Modern Calendar** section shows the story time and place, what's coming up, birthdays and anniversaries, and the routines.
 
 It needs no other tracker, and it can take the place of World State. See [Instead of World State](#instead-of-world-state).

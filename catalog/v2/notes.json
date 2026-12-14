@@ -592,6 +592,12 @@
     "modern-calendar": {
       "versions": [
         {
+          "version": "0.2.1",
+          "date": "2026-12-14",
+          "notes": "- The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.",
+          "highlight": false
+        },
+        {
           "version": "0.2.0",
           "date": "2026-12-10",
           "notes": "- The calendar now keeps the scene's location, weather and temperature as well as the date and time, and shows them to the model. One agent call covers what the calendar and World State did with two, so a chat can drop World State.\n- Lock any one of date, time, location, weather and temperature. The calendar then leaves that field alone and still updates the rest.\n- In a chat that had World State, the calendar fills in a missing date, time or place from World State's last values. While World State is still on, the tracker window suggests removing it.\n- Birthdays and anniversaries: dates that come back every year, with the age or the number of years when the year is known. They show in Coming up, in the week view and to the model two weeks ahead.\n- A weekday alone, such as \"Saturday\" for the next morning, now moves a known story date forward to that day.",
@@ -608,6 +614,12 @@
     "modern-intimacy-tracker": {
       "versions": [
         {
+          "version": "0.1.1",
+          "date": "2026-12-14",
+          "notes": "- The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.",
+          "highlight": false
+        },
+        {
           "version": "0.1.0",
           "date": "2026-12-14",
           "notes": "First package version. Tracks intimate scenes in Roleplay chats: an intimate mode switch the tracker can ask to turn on, position and contact, clothing out of place on top of the outfits other trackers keep, arousal and fatigue as named stages with a per-character profile, release and refractory, supplies, and when people were last intimate. Each reply and swipe keeps its own scene; profiles, supplies and last-intimate records are shared across chats.",
@@ -617,6 +629,12 @@
     },
     "modern-persona-tracker": {
       "versions": [
+        {
+          "version": "0.1.4",
+          "date": "2026-12-14",
+          "notes": "- The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.",
+          "highlight": false
+        },
         {
           "version": "0.1.3",
           "date": "2026-12-06",

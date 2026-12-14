@@ -13,6 +13,7 @@
     ],
     "defaultTools": [],
     "defaultSettings": {
+      "batchWithOtherAgents": false,
       "resultType": "context_injection",
       "contextSize": 8,
       "maxTokens": 700,
