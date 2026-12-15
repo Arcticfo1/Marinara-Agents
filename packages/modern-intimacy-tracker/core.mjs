@@ -480,7 +480,7 @@ export function normalizeOverlay(input, { strict = false } = {}) {
       continue;
     }
     if (overlay.some((entry) => entry.item.toLowerCase() === item.toLowerCase())) continue;
-    overlay.push({ item, state, where: clean(raw.where, LIMITS.where) });
+    overlay.push({ item, state, where: clean(raw.where, LIMITS.where), ...(raw.added === true ? { added: true } : {}) });
     if (overlay.length >= LIMITS.overlay) break;
   }
   return overlay;
@@ -990,11 +990,15 @@ function settle(person, profile, modeOn, { fresh = false } = {}) {
   return next;
 }
 
-/** Overlay entries whose garment the outfit no longer mentions are dropped. An unknown outfit drops nothing. */
+/**
+ * Overlay entries whose garment the outfit no longer mentions are dropped. An unknown outfit drops nothing, and a piece
+ * the author added by hand stays.
+ */
 export function reconcileOverlay(overlay, outfit) {
   const text = clean(outfit, 600).toLowerCase();
   if (!text) return overlay;
   return overlay.filter((entry) => {
+    if (entry.added) return true;
     const words = entry.item.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
     return words.length === 0 || words.some((word) => text.includes(word));
   });
@@ -1210,7 +1214,12 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
     }
 
     if (Array.isArray(change.clothing) && !person.locks.overlay) {
-      const overlay = normalizeOverlay(change.clothing).map((entry) => ({ ...entry, item: named(entry.item), where: named(entry.where) }));
+      const reported = normalizeOverlay(change.clothing).map(({ added, ...entry }) => ({ ...entry, item: named(entry.item), where: named(entry.where) }));
+      // Pieces the author added stay unless the agent reports everyone dressed again ([]), and keep their mark.
+      const added = person.overlay.filter((entry) => entry.added);
+      const isAdded = (entry) => added.some((other) => other.item.toLowerCase() === entry.item.toLowerCase());
+      const kept = reported.length ? added.filter((entry) => !reported.some((other) => other.item.toLowerCase() === entry.item.toLowerCase())) : [];
+      const overlay = [...reported.map((entry) => (isAdded(entry) ? { ...entry, added: true } : entry)), ...kept];
       // Outside a scene the overlay can only be cleared (dressed again), never grown.
       if (state.mode || overlay.length === 0) {
         if (JSON.stringify(overlay) !== JSON.stringify(person.overlay)) {

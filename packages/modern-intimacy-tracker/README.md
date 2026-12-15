@@ -119,7 +119,9 @@ While intimate mode is on, the section shows the position:
 
 The tracker checks the position first on every reply. Edit any part of it, or lock it.
 
-Clothing is never copied. Each card shows the outfit from Modern Persona Tracker or Character Tracker, and lists only what is off, open, pushed aside or half off on top of it, with where it ended up. When the outfit no longer names a piece, that piece is dropped from the list. If clothes are still off when the scene ends, the section reminds you to clear them, or to check that the other trackers show the new outfits.
+Clothing is never copied. Each card lists the pieces of the outfit from Modern Persona Tracker or Character Tracker in one list: pieces that are on show plainly, and pieces that are off, open, pushed aside or half off show their state and where they ended up. The × on a changed piece puts it back on.
+
+Click the pencil to edit: set each piece's state and where it is, or click **Add item** for a piece the outfit doesn't name. A piece you add stays until you remove it or set it back on, or the tracker reports everyone dressed. Any other piece drops out once the outfit no longer names it. To change the outfit itself, edit it in the tracker it comes from. If clothes are still off when the scene ends, the section reminds you to clear them, or to check that the other trackers show the new outfits.
 
 ## Supplies and last intimate
 
@@ -127,7 +129,7 @@ Clothing is never copied. Each card shows the outfit from Modern Persona Tracker
 
 **Last intimate** records when each pair, and each person, was last intimate. It's shown as the story time, and as "3 days ago" within the same story when the calendar gives a full date. A person's own entry is shown only when it's later than every pair they're in, so one scene between two people shows once, as the pair.
 
-To fix a time, click **Edit** on the entry and type the story time, such as "Friday, 11 pm" or "2025-03-07, 22:10". To start a story with a couple who already have a history, use the form below the list: pick one person, or two or more for each pair among them, type when, and click **Add**.
+To fix a time, click **Edit** on the entry and type the story time, such as "Friday, 11 pm" or "2025-03-07, 22:10". To start a story with a couple who already have a history, click **Add last intimate**: pick one person, or two or more for each pair among them, type when, and click **Add**.
 
 Both lists are shared by every chat. Turn on **Keep this story's supplies and last-intimate records separate** under **Settings** to give a story its own lists. Profiles and custom fields stay shared either way.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.9 — 2026-12-15
+
+- Add forms stay hidden until you click **Add supply**, **Add last intimate** or **Add item**, like **Add field**.
+- Clothing is one list: every piece of the outfit, with the changed ones showing their state and where they are, instead of the outfit text and a separate list of changes. The pencil opens an edit mode to set each piece's state and where it is, and to add pieces the outfit doesn't name. A piece you add stays until you remove it, set it back on, or the tracker reports everyone dressed.
+
 ## 0.1.8 — 2026-12-15
 
 - Last intimate no longer lists the same moment twice. A person's own entry folds into the pair entry for the same time or later, in the panel and in the prompt. Removing or editing the pair carries it along.

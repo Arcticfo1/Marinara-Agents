@@ -868,3 +868,29 @@ test("last intimate can be set by hand with a typed story time, and no longer ke
   assert.equal(entry.byAgent, false);
   assert.equal("note" in entry, false);
 });
+
+test("a clothing piece the author added stays through outfit changes and agent lists, until everyone dresses", () => {
+  const overlay = [
+    { item: "hair tie", state: "off", where: "nightstand", added: true },
+    { item: "blouse", state: "open", where: "" },
+  ];
+  assert.deepEqual(
+    reconcileOverlay(overlay, "Grey skirt; black heels").map((entry) => entry.item),
+    ["hair tie"],
+  );
+  const start = stateWith({ [AVA]: { bar: 60, stage: 2, overlay } }, { mode: true, participants: [AVA] });
+  const listed = applyAgentResult(
+    start,
+    { people: { p1: { clothing: [{ item: "blouse", state: "off", where: "floor" }] } } },
+    { resolve },
+  );
+  assert.deepEqual(
+    listed.state.people[AVA].overlay.map((entry) => [entry.item, entry.state, entry.added === true]),
+    [
+      ["blouse", "off", false],
+      ["hair tie", "off", true],
+    ],
+  );
+  const dressed = applyAgentResult(start, { people: { p1: { clothing: [] } } }, { resolve });
+  assert.deepEqual(dressed.state.people[AVA].overlay, []);
+});

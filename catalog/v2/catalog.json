@@ -3170,7 +3170,7 @@
         },
         "id": "modern-intimacy-tracker",
         "name": "Modern Intimacy Tracker",
-        "version": "0.1.8",
+        "version": "0.1.9",
         "description": "Keeps intimate-scene continuity for your persona and the characters: position, clothing out of place, arousal and fatigue as stages, release and refractory, supplies and when they were last intimate. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3203,13 +3203,13 @@
           },
           {
             "path": "core.mjs",
-            "sha256": "3469f7dae3cb09683b57af817e56b343b59c37c78617bb0955a20775fb0cc7ac",
-            "bytes": 74223
+            "sha256": "8c91c443ed6fb08c147173484b990298366a8f45d433d73fa2954134c8dd2dc2",
+            "bytes": 74926
           },
           {
             "path": "client.js",
-            "sha256": "1072a7b778c557a99dd240fa70d9df13faedd5aa81d44282c4cdfe803e5cf355",
-            "bytes": 65231
+            "sha256": "5c8939a1f25fdff876700369541747b42c816e015895d3f7bbbb8863bc13fed1",
+            "bytes": 72551
           }
         ],
         "permissions": [
@@ -3224,9 +3224,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-intimacy-tracker-0.1.8.zip",
-        "sha256": "8193d6ad7abdd7e28b900a709370595f6ce050ade908b75e2e44e477da83a5eb",
-        "bytes": 177998
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-intimacy-tracker-0.1.9.zip",
+        "sha256": "d2d946c5767e09c3e68e873e8656f155ee428e151912c762a9b24e01a7427f5d",
+        "bytes": 186021
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-intimacy-tracker/README.md"
     },

@@ -21,9 +21,78 @@
     remove: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
     add: icon('<path d="M5 12h14"/><path d="M12 5v14"/>'),
     person: icon('<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/>'),
+    pencil: icon('<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'),
     chevron: icon('<path d="m6 9 6 6 6-6"/>'),
     heart: icon('<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>'),
   };
+  const CLOTHING_STATES = ["on", ...OVERLAY_STATES];
+  const REMOVED_LABEL = /^(removed|taken off|off)\s*:\s*/iu;
+  const LEAD_LABEL = /^(wearing|outfit|clothes|clothing|on)\s*:\s*/iu;
+  const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
+
+  /**
+   * The garments in an outfit written by the persona or character tracker, such as "Silver watch; dress shoes.
+   * Removed: white dress shirt (on nightstand)". Each comes back with whether the text says it was removed.
+   */
+  function outfitGarments(text) {
+    const garments = [];
+    for (const segment of String(text ?? "").split(/;|\n|\.\s+/u)) {
+      let rest = segment.trim();
+      const removedSegment = REMOVED_LABEL.test(rest);
+      rest = rest.replace(REMOVED_LABEL, "").replace(LEAD_LABEL, "");
+      for (const part of rest.split(/,(?![^()]*\))/u)) {
+        const removed = removedSegment || /\(([^)]*\b)?removed\b/iu.test(part);
+        const name = part.replace(/\([^)]*\)/gu, "").replace(/[.\s]+$/u, "").trim().slice(0, 60);
+        if (name && wordsOf(name).length && !garments.some((garment) => garment.name.toLowerCase() === name.toLowerCase())) garments.push({ name, removed });
+        if (garments.length >= 16) return garments;
+      }
+    }
+    return garments;
+  }
+
+  /** Which garment an overlay entry belongs to: its last word must be in the garment, then the most shared words win. */
+  function matchGarment(entry, garments, taken) {
+    const words = wordsOf(entry.item);
+    const head = words.at(-1);
+    let best = -1;
+    let score = 0;
+    garments.forEach((garment, index) => {
+      if (taken.has(index)) return;
+      const other = wordsOf(garment.name);
+      if (!head || !other.includes(head)) return;
+      const shared = words.filter((word) => other.includes(word)).length;
+      if (shared > score) {
+        best = index;
+        score = shared;
+      }
+    });
+    return best;
+  }
+
+  /**
+   * One list for a person's clothing: every garment of their outfit with its state, plus pieces the tracker or the
+   * author added that the outfit doesn't name. `overlayItem` is the name the overlay uses, when it has one.
+   */
+  function clothingRows(person) {
+    const garments = person.outfit ? outfitGarments(person.outfit.text) : [];
+    const rows = garments.map((garment) => ({ name: garment.name, state: garment.removed ? "off" : "on", where: "", overlayItem: null, fromOutfit: true }));
+    const taken = new Set();
+    for (const entry of person.overlay) {
+      const index = matchGarment(entry, garments, taken);
+      if (index >= 0) {
+        taken.add(index);
+        Object.assign(rows[index], { state: entry.state, where: entry.where, overlayItem: entry.item });
+      } else rows.push({ name: entry.item, state: entry.state, where: entry.where, overlayItem: entry.item, fromOutfit: false, added: entry.added === true });
+    }
+    return rows;
+  }
+
+  /** The overlay a clothing list stands for: every piece that isn't simply on. */
+  const overlayFrom = (rows) =>
+    rows
+      .filter((row) => row.state !== "on" && row.name.trim())
+      .map((row) => ({ item: (row.overlayItem ?? row.name).trim(), state: row.state, where: row.where.trim(), ...(row.added ? { added: true } : {}) }));
+
   const PROFILE_INPUTS = [
     { key: "baseline", label: "Baseline", min: 0, max: 100, step: 1, help: "Where the bar rests. Higher means more often interested unprompted." },
     { key: "responsiveness", label: "Warm-up speed", min: 0.1, max: 3, step: 0.05, help: "How fast arousal builds from calm to interested (×). Applies all the time." },
@@ -179,8 +248,12 @@
     .chip.toggle[aria-pressed="true"] { border-color: var(--primary, #a78bfa); background: color-mix(in oklab, var(--primary, #a78bfa) 18%, transparent); }
     .grid { display: grid; gap: 0.25rem 0.375rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
     .grid.pairs { grid-template-columns: max-content minmax(0, 1fr); }
-    .grid.overlay { grid-template-columns: minmax(0, 1fr) auto auto; }
-    .grid.overlay .wide { grid-column: 1 / 3; }
+    .clothing-list { display: grid; gap: 0.375rem; }
+    .clothing-row { display: grid; gap: 0.25rem 0.375rem; grid-template-columns: minmax(0, 1fr) 6.5rem 1.75rem; align-items: center;
+      padding-top: 0.375rem; border-top: 1px solid color-mix(in oklab, var(--border, #3f3f46) 50%, transparent); }
+    .clothing-row .wide { grid-column: 1 / -1; }
+    .clothing-row input:disabled { display: none; }
+    .chip.plain { color: var(--muted-foreground, #a1a1aa); padding-right: 0.5rem; }
     .grid.contact, .grid.supply { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; padding: 0.25rem 0;
       border-top: 1px solid color-mix(in oklab, var(--border, #3f3f46) 50%, transparent); }
     .grid.supply { grid-template-columns: minmax(0, 1fr) 6.5rem auto auto; }
@@ -256,6 +329,8 @@
       })();
       this._drafts = { overlay: {}, supply: { item: "", quantity: "", holder: "" }, intimate: { people: [], when: null } };
       this._intimateEdit = null;
+      this._adding = new Set();
+      this._clothingEdit = new Set();
       this.onCapabilityProps = () => this.syncProps();
       this.onVisibility = () => this.schedulePoll();
     }
@@ -655,53 +730,98 @@
 
     renderClothing(person, data) {
       const wrap = el("div", { style: { display: "grid", gap: "0.25rem" } });
-      const outfit = person.outfit
-        ? el("p", { class: "note" }, el("span", { text: `Outfit (${person.outfit.source}): ` }), el("span", { text: person.outfit.text }))
-        : el("p", { class: "note", text: "Outfit unknown. It comes from the Persona Tracker or the Character Tracker." });
-      wrap.append(el("div", { class: "bar-row" }, el("span", { class: "label", text: "Clothing changes" }), el("span", { style: { flex: "1" } }), this.lockButton(person.locks.overlay, `${person.name}'s clothing`, () => this.setPerson(person, { locks: { overlay: !person.locks.overlay } }))), outfit);
-      const chips = el("div", { class: "chips" });
-      for (const entry of person.overlay) {
-        chips.append(
-          el(
-            "span",
-            { class: "chip" },
-            el("span", { text: `${entry.item} · ${entry.state}${entry.where ? ` (${entry.where})` : ""}` }),
-            el("button", {
-              type: "button",
-              class: "icon-button",
-              html: ICONS.remove,
-              "aria-label": `${entry.item} is back on`,
-              title: "Back on",
-              on: { click: () => this.setPerson(person, { overlay: person.overlay.filter((other) => other !== entry) }) },
-            }),
-          ),
-        );
-      }
-      if (person.overlay.length === 0) chips.append(el("span", { class: "note", text: "Nothing off or out of place." }));
-      wrap.append(chips);
-      if (data.mode) {
-        const draft = (this._drafts.overlay[person.key] ??= { item: "", state: "off", where: "" });
-        const item = el("input", { type: "text", placeholder: "Item", maxLength: 60, value: draft.item, "aria-label": "Clothing item", on: { input: (event) => { draft.item = event.target.value; this.markDirty(); } } });
-        const state = el("select", { "aria-label": "State", on: { change: (event) => { draft.state = event.target.value; } } });
-        for (const option of OVERLAY_STATES) state.append(el("option", { value: option, text: option, selected: draft.state === option }));
-        const where = el("input", { type: "text", placeholder: "Where (optional)", maxLength: 60, value: draft.where, "aria-label": "Where it is", on: { input: (event) => { draft.where = event.target.value; this.markDirty(); } } });
-        const add = el("button", {
-          type: "button",
-          class: "icon-button",
-          html: ICONS.add,
-          "aria-label": "Add clothing change",
-          on: {
-            click: () => {
-              if (!draft.item.trim()) return item.focus();
-              const overlay = [...person.overlay.filter((entry) => entry.item.toLowerCase() !== draft.item.trim().toLowerCase()), { item: draft.item.trim(), state: draft.state, where: draft.where.trim() }];
-              this._drafts.overlay[person.key] = { item: "", state: "off", where: "" };
-              this.setPerson(person, { overlay });
-            },
+      const editing = this._clothingEdit.has(person.key);
+      const rows = clothingRows(person);
+      const save = () => this.setPerson(person, { overlay: overlayFrom(rows) });
+      const pencil = el("button", {
+        type: "button",
+        class: "icon-button",
+        html: ICONS.pencil,
+        "aria-pressed": String(editing),
+        "aria-label": editing ? `Done editing ${person.name}'s clothing` : `Edit ${person.name}'s clothing`,
+        title: editing ? "Done" : "Edit clothing",
+        on: {
+          click: () => {
+            if (editing) this._clothingEdit.delete(person.key);
+            else this._clothingEdit.add(person.key);
+            this._adding.delete(`clothing:${person.key}`);
+            this.render();
           },
-        });
-        where.classList.add("wide");
-        wrap.append(el("div", { class: "grid overlay" }, item, state, add, where));
+        },
+      });
+      wrap.append(
+        el(
+          "div",
+          { class: "bar-row" },
+          el("span", { class: "label", text: "Clothing" }),
+          el("span", { style: { flex: "1" } }),
+          pencil,
+          this.lockButton(person.locks.overlay, `${person.name}'s clothing`, () => this.setPerson(person, { locks: { overlay: !person.locks.overlay } })),
+        ),
+      );
+      if (!editing) {
+        const chips = el("div", { class: "chips" });
+        for (const row of rows) {
+          const changed = row.state !== "on";
+          chips.append(
+            el(
+              "span",
+              { class: `chip${changed ? "" : " plain"}` },
+              el("span", { text: changed ? `${row.name} · ${row.state}${row.where ? ` (${row.where})` : ""}` : row.name }),
+              changed && row.overlayItem
+                ? el("button", {
+                    type: "button",
+                    class: "icon-button",
+                    html: ICONS.remove,
+                    "aria-label": `${row.name} is back on`,
+                    title: "Back on",
+                    on: { click: () => { row.state = "on"; save(); } },
+                  })
+                : null,
+            ),
+          );
+        }
+        if (!rows.length) chips.append(el("span", { class: "note", text: person.outfit ? "Nothing to show." : "Outfit unknown. It comes from the Persona Tracker or the Character Tracker." }));
+        wrap.append(chips);
+        return wrap;
       }
+
+      const list = el("div", { class: "clothing-list" });
+      rows.forEach((row, index) => {
+        const state = el("select", { "aria-label": `${row.name}: state`, on: { change: (event) => { row.state = event.target.value; save(); } } });
+        for (const option of CLOTHING_STATES) state.append(el("option", { value: option, text: option, selected: row.state === option }));
+        list.append(el("div", { class: "clothing-row" },
+          row.fromOutfit
+            ? el("span", { class: "small", text: row.name })
+            : el("input", { type: "text", maxLength: 60, value: row.name, "aria-label": "Clothing item", on: { input: () => this.markDirty(), change: (event) => { row.name = event.target.value; row.overlayItem = null; save(); } } }),
+          state,
+          row.fromOutfit
+            ? el("span")
+            : el("button", { type: "button", class: "icon-button", html: ICONS.remove, "aria-label": `Remove ${row.name}`, on: { click: () => { rows.splice(index, 1); save(); } } }),
+          el("input", { type: "text", class: "wide", maxLength: 60, value: row.where, placeholder: "Where it is (optional)", "aria-label": `Where ${row.name} is`, disabled: row.state === "on", on: { input: () => this.markDirty(), change: (event) => { row.where = event.target.value; save(); } } }),
+        ));
+      });
+      wrap.append(list);
+      const addId = `clothing:${person.key}`;
+      const draft = (this._drafts.overlay[person.key] ??= { item: "", state: "off", where: "" });
+      const item = el("input", { type: "text", placeholder: "Item", maxLength: 60, value: draft.item, "aria-label": "New clothing item", on: { input: (event) => { draft.item = event.target.value; this.markDirty(); } } });
+      const stateSelect = el("select", { "aria-label": "New item's state", on: { change: (event) => { draft.state = event.target.value; } } });
+      for (const option of CLOTHING_STATES) stateSelect.append(el("option", { value: option, text: option, selected: draft.state === option }));
+      const where = el("input", { type: "text", placeholder: "Where it is (optional)", maxLength: 60, value: draft.where, "aria-label": "Where the new item is", on: { input: (event) => { draft.where = event.target.value; this.markDirty(); } } });
+      const addItem = () => {
+        const name = draft.item.trim();
+        if (!name) return item.focus();
+        const next = rows.filter((row) => row.fromOutfit || row.name.toLowerCase() !== name.toLowerCase());
+        next.push({ name, state: draft.state, where: draft.where.trim(), overlayItem: null, fromOutfit: false, added: true });
+        this._drafts.overlay[person.key] = { item: "", state: "off", where: "" };
+        this._adding.delete(addId);
+        this.setPerson(person, { overlay: overlayFrom(next) });
+      };
+      wrap.append(
+        this.addToggle(addId, "Add item", el("div", { class: "box", "data-add": addId }, item, stateSelect, where, this.formButtons("Add", addItem, () => this.closeAdd(addId)))),
+      );
+      if (person.outfit) wrap.append(el("p", { class: "note", text: `Outfit from the ${person.outfit.source}: ${person.outfit.text}` }));
+      wrap.append(el("p", { class: "note", text: "The list comes from the outfit in the Persona or Character Tracker. Changes here sit on top of it; to change the outfit itself, edit it there. A piece you add stays until you remove it or set it back on." }));
       return wrap;
     }
 
@@ -897,29 +1017,22 @@
       }
       if (!(data.supplies ?? []).length) rows.push(el("p", { class: "note", text: "No supplies on record. The tracker adds them during scenes, or add them here." }));
       const draft = this._drafts.supply;
-      const addGrid = el(
+      const addSupply = () => {
+        if (!draft.item.trim()) return;
+        const supply = { ...draft };
+        this._drafts.supply = { item: "", quantity: "", holder: "" };
+        this._adding.delete("supply");
+        void this.act({ type: "supplies", add: [supply] });
+      };
+      const addForm = el(
         "div",
-        { class: "grid supply" },
+        { class: "box", "data-add": "supply" },
         el("input", { type: "text", maxLength: 60, value: draft.item, placeholder: "New supply", "aria-label": "New supply", on: { input: (event) => { draft.item = event.target.value; this.markDirty(); } } }),
         el("input", { type: "text", maxLength: 24, value: draft.quantity, placeholder: "How many", "aria-label": "New supply quantity", on: { input: (event) => { draft.quantity = event.target.value; this.markDirty(); } } }),
-        el("button", {
-          type: "button",
-          class: "icon-button",
-          html: ICONS.add,
-          "aria-label": "Add supply",
-          on: {
-            click: () => {
-              if (!draft.item.trim()) return;
-              const supply = { ...draft };
-              this._drafts.supply = { item: "", quantity: "", holder: "" };
-              void this.act({ type: "supplies", add: [supply] });
-            },
-          },
-        }),
-        el("span"),
-        el("input", { type: "text", class: "wide", maxLength: 60, value: draft.holder, placeholder: "Who has it, or where", "aria-label": "Where the new supply is", on: { input: (event) => { draft.holder = event.target.value; this.markDirty(); } } }),
+        el("input", { type: "text", maxLength: 60, value: draft.holder, placeholder: "Who has it, or where", "aria-label": "Where the new supply is", on: { input: (event) => { draft.holder = event.target.value; this.markDirty(); } } }),
+        this.formButtons("Add", addSupply, () => this.closeAdd("supply")),
       );
-      rows.push(addGrid);
+      rows.push(this.addToggle("supply", "Add supply", addForm));
       const where = data.settings?.separate ? "Kept for this story only." : "Shared by every chat.";
       rows.push(el("p", { class: "note", text: `${where} A swipe takes away what that reply changed.` }));
       return this.details("supplies", `Supplies (${(data.supplies ?? []).length})`, rows, { label: true });
@@ -973,9 +1086,37 @@
           el("button", { type: "button", class: "icon-button", html: ICONS.remove, "aria-label": `Forget last intimate for ${entry.names.join(" and ")}`, on: { click: () => void this.act({ type: "intimate", remove: keys }) } }),
         );
       });
-      if (!list.length) rows.push(el("p", { class: "note", text: "Nothing yet. Written when a scene ends or someone reaches release, or add one below." }));
-      rows.push(this.renderIntimateAdd(data, now));
+      if (!list.length) rows.push(el("p", { class: "note", text: "Nothing yet. Written when a scene ends or someone reaches release." }));
+      rows.push(this.addToggle("intimate", "Add last intimate", this.renderIntimateAdd(data, now)));
       return this.details("intimate", `Last intimate (${list.length})`, rows, { label: true });
+    }
+
+    /** An "Add …" button that opens its form; the form shows only after it is pressed. */
+    addToggle(id, label, form) {
+      if (!this._adding.has(id)) {
+        return el("button", {
+          type: "button",
+          class: "text-button",
+          style: { justifySelf: "start" },
+          html: `${ICONS.add}<span>${label}</span>`,
+          on: { click: () => { this._adding.add(id); this.render(); this.shadowRoot.querySelector(`[data-add="${id}"] input, [data-add="${id}"] button`)?.focus(); } },
+        });
+      }
+      return form;
+    }
+
+    formButtons(label, confirm, cancel) {
+      return el(
+        "div",
+        { class: "bar-row" },
+        el("button", { type: "button", class: "text-button primary", text: label, on: { click: confirm } }),
+        el("button", { type: "button", class: "text-button", text: "Cancel", on: { click: cancel } }),
+      );
+    }
+
+    closeAdd(id) {
+      this._adding.delete(id);
+      this.render();
     }
 
     /** Add a last-intimate entry by hand, such as for a couple who were together before the chat began. */
@@ -1012,15 +1153,16 @@
           for (let right = left + 1; right < chosen.length; right += 1) keys.push(`pair:${[chosen[left], chosen[right]].sort().join("|")}`);
         }
         this._drafts.intimate = { people: [], when: null };
+        this._adding.delete("intimate");
         void this.act({ type: "intimate", set: keys.map((key) => ({ key, when: text, names })) });
       };
       return el(
         "div",
-        { class: "box" },
-        el("span", { class: "small muted", text: "Add or set by hand. Pick one person, or two or more for each pair among them." }),
+        { class: "box", "data-add": "intimate" },
+        el("span", { class: "small muted", text: "Pick one person, or two or more for each pair among them." }),
         picks,
         when,
-        el("button", { type: "button", class: "text-button primary", style: { justifySelf: "start" }, text: "Add", disabled: draft.people.length === 0, on: { click: add } }),
+        this.formButtons("Add", add, () => this.closeAdd("intimate")),
       );
     }
 
