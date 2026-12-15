@@ -89,10 +89,10 @@ export const CHANGES = Object.freeze({
   "drop a lot": -20,
   drop: -8,
   none: 0,
-  slight: 3,
-  moderate: 8,
-  strong: 15,
-  surge: 25,
+  slight: 1,
+  moderate: 3,
+  strong: 5,
+  surge: 10,
 });
 /**
  * How much of a gain counts once the bar is high, by word. From Heated up, everyday touch barely moves it; past the

@@ -61,10 +61,10 @@ The middle stages move with the person's release threshold.
 
   | Word | For | Points |
   | --- | --- | --- |
-  | slight | a glance, a compliment, a passing thought | +3 |
-  | moderate | flirting, teasing, a lingering touch, a light kiss | +8 |
-  | strong | deep kissing, hands roaming, sustained close contact | +15 |
-  | surge | direct sexual touch or sex itself, only in intimate mode (kissing, undressing or straddling is strong at most) | +25 |
+  | slight | a glance, a compliment, a passing thought | +1 |
+  | moderate | flirting, teasing, a lingering touch, a light kiss | +3 |
+  | strong | deep kissing, hands roaming, sustained close contact | +5 |
+  | surge | direct sexual touch or sex itself, only in intimate mode (kissing, undressing or straddling is strong at most) | +10 |
   | drop | the moment cools, or ordinary talk with nothing charged | −8 |
   | drop a lot | an interruption, awkwardness, pain, fear, bad news | −20 |
 
@@ -144,7 +144,7 @@ The tracker saves its state on the newest message, whoever wrote it. When the mo
 
 Rerunning the trackers on a message replaces what the tracker wrote for that message; it doesn't add the same changes again. A change you made in the panel on that message holds through the rerun. A new swipe is a different message and starts without it.
 
-Under each arousal bar, the card shows what the tracker reported for that person on the message on screen, such as “surge”, +12.5, or “nothing charged” when the bar cooled on a quiet message. Only you see it; it never goes into the prompt.
+Under each arousal bar, the card shows what the tracker reported for that person on the message on screen, such as “surge”, +10, or “nothing charged” when the bar cooled on a quiet message. Only you see it; it never goes into the prompt.
 
 ## Using another device
 

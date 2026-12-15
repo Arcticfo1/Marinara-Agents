@@ -74,11 +74,11 @@ test("On the edge starts right at the release threshold and Can't hold back at t
 test("the agent's words become points; responsiveness scales gains only", () => {
   const quick = { ...DEFAULT_PROFILE, responsiveness: 2 };
   const person = emptyPerson("Ken");
-  assert.equal(changePoints("moderate", quick, person), 16);
+  assert.equal(changePoints("moderate", quick, person), 6);
   assert.equal(changePoints("drop", quick, person), -8);
   assert.equal(changePoints(40, quick, person), 0);
   assert.equal(changePoints("enormous", quick, person), 0);
-  assert.equal(changePoints("strong", quick, { ...person, refractoryLeft: 5 }), 7.5);
+  assert.equal(changePoints("strong", quick, { ...person, refractoryLeft: 5 }), 2.5);
 });
 
 test("with intimate mode off, the bar stops at the everyday ceiling and release is ignored", () => {
@@ -108,7 +108,7 @@ test("a release needs On the edge and no refractory, then drops the bar, starts 
   );
   const ken = done.state.people[KEN];
   assert.equal(done.summary.releases, 1);
-  assert.equal(ken.bar, 57.5);
+  assert.equal(ken.bar, 50);
   assert.equal(ken.refractoryLeft, 30);
   assert.equal(ken.fatigue, 37.5);
   assert.deepEqual(
@@ -579,7 +579,7 @@ test("a rerun of a reply replaces its arousal change instead of adding it again"
     return resolveChatState(doc, messages).state.people[KEN].bar;
   };
   const first = run();
-  assert.ok(first > 25 && first <= 30);
+  assert.ok(first > 15 && first <= 20);
   assert.equal(run(), first);
   assert.equal(run(), first);
 });
@@ -612,8 +612,8 @@ test("a rerun replaces the supplies that reply used, and takes them back if it u
 
 test("outside intimate mode a gain is at most strong", () => {
   const person = emptyPerson("Ken");
-  assert.equal(changePoints("surge", DEFAULT_PROFILE, person, { modeOn: false }), 15);
-  assert.equal(changePoints("surge", DEFAULT_PROFILE, person, { modeOn: true }), 25);
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, person, { modeOn: false }), 5);
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, person, { modeOn: true }), 10);
   assert.equal(changePoints("drop a lot", DEFAULT_PROFILE, person, { modeOn: false }), -20);
 });
 
@@ -663,17 +663,17 @@ test("how someone shows it must come from the list", () => {
 
 test("high on the bar, everyday touch barely moves it; past the release threshold only sexual contact does", () => {
   const at = (bar) => ({ ...emptyPerson("Ken"), bar });
-  assert.equal(changePoints("moderate", DEFAULT_PROFILE, at(40)), 8);
+  assert.equal(changePoints("moderate", DEFAULT_PROFILE, at(40)), 3);
   assert.equal(changePoints("slight", DEFAULT_PROFILE, at(80)), 0);
-  assert.equal(changePoints("moderate", DEFAULT_PROFILE, at(80)), 2);
-  assert.equal(changePoints("strong", DEFAULT_PROFILE, at(80)), 7.5);
-  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(80)), 25);
+  assert.equal(changePoints("moderate", DEFAULT_PROFILE, at(80)), 0.8);
+  assert.equal(changePoints("strong", DEFAULT_PROFILE, at(80)), 2.5);
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(80)), 10);
   assert.equal(changePoints("moderate", DEFAULT_PROFILE, at(110)), 0);
-  assert.equal(changePoints("strong", DEFAULT_PROFILE, at(110)), 3.8);
-  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(110)), 25);
+  assert.equal(changePoints("strong", DEFAULT_PROFILE, at(110)), 1.3);
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(110)), 10);
   assert.equal(changePoints("drop", DEFAULT_PROFILE, at(110)), -8);
   // Outside a scene a surge counts as strong, taper included.
-  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(66), { modeOn: false }), 7.5);
+  assert.equal(changePoints("surge", DEFAULT_PROFILE, at(66), { modeOn: false }), 2.5);
 });
 
 test("warm-up speed applies low on the bar, build-up speed from Heated, blended between", () => {
@@ -682,8 +682,8 @@ test("warm-up speed applies low on the bar, build-up speed from Heated, blended 
   assert.equal(responsivenessAt(profile, 20), 0.5);
   assert.equal(responsivenessAt(profile, 42.5), 1.25);
   assert.equal(responsivenessAt(profile, 65), 2);
-  assert.equal(changePoints("moderate", profile, { ...emptyPerson("Ken"), bar: 10 }), 4);
-  assert.equal(changePoints("strong", profile, { ...emptyPerson("Ken"), bar: 70 }), 15);
+  assert.equal(changePoints("moderate", profile, { ...emptyPerson("Ken"), bar: 10 }), 1.5);
+  assert.equal(changePoints("strong", profile, { ...emptyPerson("Ken"), bar: 70 }), 5);
   // A profile saved with one speed keeps it for both.
   assert.equal(normalizeProfile({ responsiveness: 1.5 }).responsivenessHigh, 1.5);
   assert.equal(normalizeProfile({ responsiveness: 1.5, responsivenessHigh: 0.5 }).responsivenessHigh, 0.5);
@@ -700,7 +700,7 @@ test("outside a scene a quiet reply eases the bar back toward baseline", () => {
     { people: { p1: { arousal: "slight" }, p2: { arousal: "none" } } },
     { resolve },
   ).state;
-  assert.equal(flirty.people[AVA].bar, 53);
+  assert.equal(flirty.people[AVA].bar, 51);
   assert.equal(flirty.people[KEN].bar, 49);
   const scene = applyAgentResult({ ...start, mode: true }, {}, { resolve }).state;
   assert.equal(scene.people[AVA].bar, 50);
@@ -769,7 +769,7 @@ test("a correction made on the panel holds when the tracker runs on the same mes
     doc = writeChatState(doc, "a1:0", state, messages);
     return resolveChatState(doc, messages).state.people[KEN];
   };
-  assert.equal(run().bar, 102.5);
+  assert.equal(run().bar, 95);
   const edit = { type: "setPerson", key: KEN, bar: 70 };
   const corrected = applyChatAction(resolveChatState(doc, messages).state, edit, { profiles }).state;
   doc = writeChatState(doc, "a1:0", corrected, messages, undefined, { edit });
@@ -777,7 +777,7 @@ test("a correction made on the panel holds when the tracker runs on the same mes
   const again = run();
   assert.equal(again.bar, 70);
   assert.equal(anchorEdits(doc, "a1:0").length, 1);
-  assert.deepEqual(again.lastChange, { word: "surge", points: 12.5 });
+  assert.deepEqual(again.lastChange, { word: "surge", points: 5 });
 });
 
 test("each person's change on a message is recorded for the panel, and cleared on the next", () => {
@@ -788,7 +788,7 @@ test("each person's change on a message is recorded for the panel, and cleared o
     { people: { p2: { arousal: "strong" } } },
     { resolve, profiles },
   );
-  assert.deepEqual(state.people[KEN].lastChange, { word: "strong", points: 7.5 });
+  assert.deepEqual(state.people[KEN].lastChange, { word: "strong", points: 2.5 });
   assert.equal(state.people[AVA].lastChange.word, "quiet");
   assert.ok(state.people[AVA].lastChange.points < 0);
   const next = advanceState(state, { roster, profiles }).state;

@@ -614,6 +614,12 @@
     "modern-intimacy-tracker": {
       "versions": [
         {
+          "version": "0.1.5",
+          "date": "2026-12-15",
+          "notes": "- Smaller gains, so a scene takes several turns to build: slight +1, moderate +3, strong +5, surge +10 (were +3, +8, +15, +25). Drops are unchanged. For a person who should heat up faster, raise their warm-up or build-up speed.",
+          "highlight": false
+        },
+        {
           "version": "0.1.4",
           "date": "2026-12-15",
           "notes": "- The tracker saves its state on the newest message, whoever wrote it. A run after the model writes your turn no longer recalculates the reply before it, which threw away corrections and applied a fresh change on top.\n- A change you make in the panel holds when the trackers run on the same message again.\n- Each card shows what the tracker reported for that person on the message on screen, such as “surge”, +12.5. Only you see it.\n- The agent is told that kissing, undressing or straddling is “strong” at most, and to count only what is new since its last turn.",

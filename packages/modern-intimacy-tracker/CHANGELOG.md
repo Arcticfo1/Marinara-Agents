@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5 — 2026-12-15
+
+- Smaller gains, so a scene takes several turns to build: slight +1, moderate +3, strong +5, surge +10 (were +3, +8, +15, +25). Drops are unchanged. For a person who should heat up faster, raise their warm-up or build-up speed.
+
 ## 0.1.4 — 2026-12-15
 
 - The tracker saves its state on the newest message, whoever wrote it. A run after the model writes your turn no longer recalculates the reply before it, which threw away corrections and applied a fresh change on top.
