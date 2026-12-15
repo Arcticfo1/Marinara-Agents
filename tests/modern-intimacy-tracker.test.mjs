@@ -13,6 +13,8 @@ import {
   calendarClock,
   changePoints,
   clockFrom,
+  clockFromText,
+  collapseIntimate,
   currentAnchor,
   elapsedMinutes,
   emptyChatState,
@@ -166,7 +168,7 @@ test("ending the scene marks anyone left on the edge as unfinished, cuts the bar
   assert.equal(state.people[AVA].bar, 70);
   assert.equal(state.people[KEN].unfinished, false);
   assert.equal(shared.intimate.set.length, 3);
-  assert.equal(shared.intimate.set[0].note, "on the sofa");
+  assert.equal(shared.intimate.set[0].note, undefined);
   assert.match(state.notes.join(" "), /still off or open/);
 });
 
@@ -819,4 +821,50 @@ test("each person's change on a message is recorded for the panel, and cleared o
   assert.ok(state.people[AVA].lastChange.points < 0);
   const next = advanceState(state, { roster, profiles }).state;
   assert.equal(next.people[KEN].lastChange, null);
+});
+
+test("a person's own entry that repeats a pair entry folds into the pair, in the panel and the prompt", () => {
+  const at = { abs: null, tod: 1380, label: "Friday, 11 pm" };
+  const entries = [
+    { key: `person:${AVA}`, people: [AVA], clock: at, names: {} },
+    { key: `pair:${KEN}|${AVA}`, people: [AVA, KEN], clock: at, names: {} },
+    { key: `person:${KEN}`, people: [KEN], clock: { abs: null, tod: 600, label: "Saturday, 10 am" }, names: {} },
+  ];
+  const folded = collapseIntimate(entries);
+  assert.deepEqual(
+    folded.map((entry) => entry.key),
+    [`pair:${KEN}|${AVA}`, `person:${KEN}`],
+  );
+  assert.deepEqual(folded[0].absorbed, [`person:${AVA}`]);
+  const dated = collapseIntimate([
+    { key: `person:${AVA}`, people: [AVA], clock: { abs: 5000, tod: null, label: "a" }, names: {} },
+    { key: `pair:${KEN}|${AVA}`, people: [AVA, KEN], clock: { abs: 4000, tod: null, label: "b" }, names: {} },
+  ]);
+  assert.equal(dated.length, 2);
+  const block = promptBlock(stateWith({ [AVA]: { bar: 45, stage: 2 }, [KEN]: { bar: 45, stage: 2 } }), {
+    intimate: entries,
+  });
+  assert.equal((block.match(/Friday, 11 pm/g) ?? []).length, 1);
+});
+
+test("last intimate can be set by hand with a typed story time, and no longer keeps the position", () => {
+  assert.deepEqual(clockFromText("Friday, 11 pm"), { abs: null, tod: 1380, label: "Friday, 11 pm" });
+  const dated = clockFromText("2025-03-07, 22:10");
+  assert.equal(dated.abs, Math.floor(Date.UTC(2025, 2, 7) / 86_400_000) * 1440 + 22 * 60 + 10);
+  const doc = applySharedChanges(
+    {},
+    "c1",
+    [],
+    {
+      intimate: {
+        set: [{ key: `pair:${KEN}|${AVA}`, when: "Thursday, evening", names: { [AVA]: "Ava", [KEN]: "Ken" } }],
+      },
+    },
+    { scope: "chat:c1" },
+  );
+  const [entry] = resolveShared(doc, doc, "c1", []).intimate;
+  assert.equal(entry.clock.label, "Thursday, evening");
+  assert.equal(entry.clock.tod, 1080);
+  assert.equal(entry.byAgent, false);
+  assert.equal("note" in entry, false);
 });

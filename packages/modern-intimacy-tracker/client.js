@@ -254,7 +254,8 @@
           return false;
         }
       })();
-      this._drafts = { overlay: {}, supply: { item: "", quantity: "", holder: "" } };
+      this._drafts = { overlay: {}, supply: { item: "", quantity: "", holder: "" }, intimate: { people: [], when: null } };
+      this._intimateEdit = null;
       this.onCapabilityProps = () => this.syncProps();
       this.onVisibility = () => this.schedulePoll();
     }
@@ -926,17 +927,101 @@
 
     renderIntimate(data) {
       const list = data.intimate ?? [];
-      const rows = list.length
-        ? list.map((entry) =>
+      const now = data.clock?.label ?? "";
+      const nameMap = (entry) => Object.fromEntries(entry.people.map((key, index) => [key, entry.names[index] ?? ""]));
+      const rows = list.map((entry) => {
+        const label = entry.names.join(" & ");
+        const keys = [entry.key, ...(entry.absorbed ?? [])];
+        if (this._intimateEdit === entry.key) {
+          const input = el("input", { type: "text", maxLength: 80, value: entry.clock?.label ?? "", placeholder: "Story time, such as Friday, 11 pm", "aria-label": `When ${label} were last intimate`, on: { input: () => this.markDirty() } });
+          const save = () => {
+            const when = input.value.trim();
+            if (!when) return;
+            const names = nameMap(entry);
+            this._intimateEdit = null;
+            void this.act({
+              type: "intimate",
+              set: keys.map((key) => ({ key, when, names: key.startsWith("person:") ? { [key.slice(7)]: names[key.slice(7)] ?? "" } : names })),
+            });
+          };
+          input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") save();
+            if (event.key === "Escape") {
+              this._intimateEdit = null;
+              this.render();
+            }
+          });
+          queueMicrotask(() => input.focus());
+          return el(
+            "div",
+            { class: "box" },
+            el("strong", { class: "small", text: label }),
+            input,
             el(
               "div",
-              { class: "bar-row small" },
-              el("span", { style: { flex: "1", minWidth: "0" } }, el("strong", { text: entry.names.join(" & ") }), el("span", { class: "muted", text: ` · ${entry.clock?.label || "date unknown"}${entry.ago ? ` (${entry.ago})` : ""}${entry.note ? ` · ${entry.note}` : ""}` })),
-              el("button", { type: "button", class: "icon-button", html: ICONS.remove, "aria-label": `Forget last intimate for ${entry.names.join(" and ")}`, on: { click: () => void this.act({ type: "intimate", remove: [entry.key] }) } }),
+              { class: "bar-row" },
+              el("button", { type: "button", class: "text-button primary", text: "Save", on: { click: save } }),
+              el("button", { type: "button", class: "text-button", text: "Cancel", on: { click: () => { this._intimateEdit = null; this.render(); } } }),
             ),
-          )
-        : [el("p", { class: "note", text: "Nothing yet. Written when a scene ends or someone reaches release." })];
+          );
+        }
+        return el(
+          "div",
+          { class: "bar-row small" },
+          el("span", { style: { flex: "1", minWidth: "0" } }, el("strong", { text: label }), el("span", { class: "muted", text: ` · ${entry.clock?.label || "date unknown"}${entry.ago ? ` (${entry.ago})` : ""}` })),
+          el("button", { type: "button", class: "text-button", text: "Edit", "aria-label": `Edit last intimate for ${entry.names.join(" and ")}`, on: { click: () => { this._intimateEdit = entry.key; this.render(); } } }),
+          el("button", { type: "button", class: "icon-button", html: ICONS.remove, "aria-label": `Forget last intimate for ${entry.names.join(" and ")}`, on: { click: () => void this.act({ type: "intimate", remove: keys }) } }),
+        );
+      });
+      if (!list.length) rows.push(el("p", { class: "note", text: "Nothing yet. Written when a scene ends or someone reaches release, or add one below." }));
+      rows.push(this.renderIntimateAdd(data, now));
       return this.details("intimate", `Last intimate (${list.length})`, rows, { label: true });
+    }
+
+    /** Add a last-intimate entry by hand, such as for a couple who were together before the chat began. */
+    renderIntimateAdd(data, now) {
+      const people = (data.people ?? []).filter((person) => person.profile?.tracked !== false);
+      const draft = this._drafts.intimate;
+      if (draft.when === null) draft.when = now;
+      const picks = el(
+        "div",
+        { class: "chips", role: "group", "aria-label": "Who" },
+        ...people.map((person) =>
+          el("button", {
+            type: "button",
+            class: "chip toggle",
+            text: person.name,
+            "aria-pressed": String(draft.people.includes(person.key)),
+            on: {
+              click: () => {
+                draft.people = draft.people.includes(person.key) ? draft.people.filter((key) => key !== person.key) : [...draft.people, person.key];
+                this.render();
+              },
+            },
+          }),
+        ),
+      );
+      const when = el("input", { type: "text", maxLength: 80, value: draft.when, placeholder: "Story time, such as Friday, 11 pm", "aria-label": "When they were last intimate", on: { input: (event) => { draft.when = event.target.value; this.markDirty(); } } });
+      const add = () => {
+        const chosen = draft.people.filter((key) => people.some((person) => person.key === key));
+        const text = draft.when.trim();
+        if (!chosen.length || !text) return;
+        const names = Object.fromEntries(people.filter((person) => chosen.includes(person.key)).map((person) => [person.key, person.name]));
+        const keys = chosen.length === 1 ? [`person:${chosen[0]}`] : [];
+        for (let left = 0; left < chosen.length; left += 1) {
+          for (let right = left + 1; right < chosen.length; right += 1) keys.push(`pair:${[chosen[left], chosen[right]].sort().join("|")}`);
+        }
+        this._drafts.intimate = { people: [], when: null };
+        void this.act({ type: "intimate", set: keys.map((key) => ({ key, when: text, names })) });
+      };
+      return el(
+        "div",
+        { class: "box" },
+        el("span", { class: "small muted", text: "Add or set by hand. Pick one person, or two or more for each pair among them." }),
+        picks,
+        when,
+        el("button", { type: "button", class: "text-button primary", style: { justifySelf: "start" }, text: "Add", disabled: draft.people.length === 0, on: { click: add } }),
+      );
     }
 
     renderFieldSetup(data) {

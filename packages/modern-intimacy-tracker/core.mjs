@@ -273,6 +273,19 @@ export function clockFrom(input) {
   return { abs: day === null ? null : day * 1440 + (tod ?? 720), tod, label };
 }
 
+/**
+ * A story time the author typed, such as "Friday, 11 pm", "2025-03-07, 22:10" or "7 Mar 2025 evening". The text is
+ * kept as the label; a date with a year and a time of day are read from it when they are there.
+ */
+export function clockFromText(text) {
+  const label = clean(text, LIMITS.clockLabel);
+  if (!label) return null;
+  const parts = label.split(",").map((part) => part.trim());
+  const day = dayNumber(label);
+  const tod = parts.length > 1 ? timeOfDay(parts.at(-1)) ?? timeOfDay(label) : timeOfDay(label);
+  return { abs: day === null ? null : day * 1440 + (tod ?? 720), tod, label };
+}
+
 function normalizeClock(raw) {
   if (!isRecord(raw)) return null;
   const abs = finite(raw.abs) ? raw.abs : null;
@@ -831,7 +844,6 @@ export function resolveShared(globalData, scopeData, chatId, messages, { exclude
       clock: normalizeClock(version.clock),
       chatId: typeof version.chatId === "string" ? version.chatId : null,
       scope: typeof version.scope === "string" ? version.scope : null,
-      note: clean(version.note, LIMITS.note),
       names: isRecord(version.names) ? version.names : {},
       byAgent: normalizeSource(version.source) !== null,
     });
@@ -886,10 +898,9 @@ export function applySharedChanges(data, chatId, messages, changes, { source = n
       ? Object.fromEntries(Object.entries(entry.names).filter(([key]) => isPersonKey(key)).map(([key, name]) => [key, clean(name, LIMITS.name)]).filter(([, name]) => name))
       : {};
     document.intimate[entry.key] = pushVersion(document.intimate[entry.key], stamp({
-      clock: normalizeClock(entry.clock),
+      clock: typeof entry.when === "string" ? clockFromText(entry.when) : normalizeClock(entry.clock),
       chatId,
       scope,
-      note: clean(entry.note, LIMITS.note),
       names,
     }));
   }
@@ -989,10 +1000,10 @@ export function reconcileOverlay(overlay, outfit) {
   });
 }
 
-function intimateEntries(keys, clock, note, names) {
-  const entries = keys.map((key) => ({ key: `person:${key}`, clock, note, names }));
+function intimateEntries(keys, clock, names) {
+  const entries = keys.map((key) => ({ key: `person:${key}`, clock, names }));
   for (let left = 0; left < keys.length; left += 1) {
-    for (let right = left + 1; right < keys.length; right += 1) entries.push({ key: pairKey(keys[left], keys[right]), clock, note, names });
+    for (let right = left + 1; right < keys.length; right += 1) entries.push({ key: pairKey(keys[left], keys[right]), clock, names });
   }
   return entries;
 }
@@ -1015,7 +1026,7 @@ function turnOff(state, profiles) {
   const intimate = [];
   if (state.mode) {
     const participants = state.participants.filter((key) => state.people[key] && profileOf(profiles, key).tracked);
-    if (participants.length > 0) intimate.push(...intimateEntries(participants, state.clock, state.position?.label ?? "", namesOf(state, participants)));
+    if (participants.length > 0) intimate.push(...intimateEntries(participants, state.clock, namesOf(state, participants)));
     for (const key of participants) {
       const person = state.people[key];
       if (!person.releasedThisScene && person.stage >= EDGE_STAGE) person.unfinished = true;
@@ -1187,8 +1198,8 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
       const partners = state.participants.filter((other) => other !== key);
       state.people[key] = person;
       const names = namesOf(state, [key, ...partners]);
-      shared.intimate.set.push({ key: `person:${key}`, clock: state.clock, note: state.position?.label ?? "", names });
-      for (const other of partners) shared.intimate.set.push({ key: pairKey(key, other), clock: state.clock, note: state.position?.label ?? "", names });
+      shared.intimate.set.push({ key: `person:${key}`, clock: state.clock, names });
+      for (const other of partners) shared.intimate.set.push({ key: pairKey(key, other), clock: state.clock, names });
       person.lastChange = { word: "release", points: round(person.bar - barBefore) };
       touched = true;
     }
@@ -1442,8 +1453,31 @@ function intimateLine(entry, stateNames, now, scope) {
   return `${nameList(entry.people, names)}: ${when}${ago ? ` (${ago})` : ""}`;
 }
 
+/** Whether two story times name the same moment, or `later` is not before `earlier`. */
+function sameOrLater(later, earlier) {
+  if (!later || !earlier) return false;
+  if (later.abs != null && earlier.abs != null) return later.abs >= earlier.abs;
+  return Boolean(later.label) && later.label === earlier.label;
+}
+
+/**
+ * A person's own entry ("last with anyone") repeats a pair entry when that pair is the same time or later. Those are
+ * folded into the pair, which lists them in `absorbed` so an edit or removal can carry them along.
+ */
+export function collapseIntimate(intimate) {
+  const pairs = intimate.filter((entry) => entry.people.length === 2).map((entry) => ({ ...entry, absorbed: [] }));
+  const singles = [];
+  for (const entry of intimate.filter((item) => item.people.length === 1)) {
+    const covering = pairs.filter((pair) => pair.people.includes(entry.people[0]) && sameOrLater(pair.clock, entry.clock));
+    if (covering.length) for (const pair of covering) pair.absorbed.push(entry.key);
+    else singles.push(entry);
+  }
+  return [...pairs, ...singles];
+}
+
 /** The last-intimate entries that matter for a scene: the people in it, and pairs among them. */
-export function relevantIntimate(intimate, keys) {
+export function relevantIntimate(all, keys) {
+  const intimate = collapseIntimate(all);
   const set = new Set(keys);
   const pairs = intimate.filter((entry) => entry.people.length === 2 && entry.people.every((key) => set.has(key)));
   const singles = intimate.filter((entry) => entry.people.length === 1 && set.has(entry.people[0]));

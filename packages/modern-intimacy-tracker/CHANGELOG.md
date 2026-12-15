@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 — 2026-12-15
+
+- Last intimate no longer lists the same moment twice. A person's own entry folds into the pair entry for the same time or later, in the panel and in the prompt. Removing or editing the pair carries it along.
+- Last intimate can be edited and added by hand: fix an entry's story time with **Edit**, or add one for a person or a couple, such as one with a history before the chat began.
+- Last intimate no longer records the position.
+
 ## 0.1.7 — 2026-12-15
 
 - The section can be collapsed, like the built-in tracker sections: click its header (the heart and "Intimacy"). It stays collapsed across chats and reloads on this browser. While collapsed, the header shows "Scene" when intimate mode is on, and a pending "Start intimate mode?" question still shows.

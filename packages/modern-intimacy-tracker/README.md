@@ -125,7 +125,9 @@ Clothing is never copied. Each card shows the outfit from Modern Persona Tracker
 
 **Supplies** lists things kept for intimacy, with how many and who has them or where they are. The tracker adds and uses them up during scenes, and you can edit, lock or delete them.
 
-**Last intimate** records when each person, and each pair, was last intimate. It's shown as a date, and as "3 days ago" within the same story.
+**Last intimate** records when each pair, and each person, was last intimate. It's shown as the story time, and as "3 days ago" within the same story when the calendar gives a full date. A person's own entry is shown only when it's later than every pair they're in, so one scene between two people shows once, as the pair.
+
+To fix a time, click **Edit** on the entry and type the story time, such as "Friday, 11 pm" or "2025-03-07, 22:10". To start a story with a couple who already have a history, use the form below the list: pick one person, or two or more for each pair among them, type when, and click **Add**.
 
 Both lists are shared by every chat. Turn on **Keep this story's supplies and last-intimate records separate** under **Settings** to give a story its own lists. Profiles and custom fields stay shared either way.
 
