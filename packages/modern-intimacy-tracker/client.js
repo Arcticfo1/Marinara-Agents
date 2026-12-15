@@ -36,7 +36,10 @@
   /** What the tracker reported for this person on the message on screen, for the author only. */
   const changeText = ({ word, points }) => {
     const amount = points > 0 ? `+${points}` : points < 0 ? `\u2212${Math.abs(points)}` : "no change";
-    return word === "quiet" ? `This message: nothing charged, ${amount}` : `This message: \u201c${word}\u201d, ${amount}`;
+    if (word === "quiet") return `This message: nothing charged, ${amount}`;
+    if (word === "release") return `This message: release, ${amount}`;
+    if (word === "close") return `This message: on the verge, caught up to the edge, ${amount}`;
+    return `This message: \u201c${word}\u201d, ${amount}`;
   };
   const EXPRESSION_OPTIONS = [
     ["", "Not set: left to the story"],

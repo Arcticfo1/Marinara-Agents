@@ -614,6 +614,12 @@
     "modern-intimacy-tracker": {
       "versions": [
         {
+          "version": "0.1.6",
+          "date": "2026-12-15",
+          "notes": "- The story decides on release. A climax the story shows is always recorded, even before the edge, during afterglow or with intimate mode off: the bar drops from the release threshold, refractory starts and last intimate is written. If it came before the tracker expected, the panel notes it, such as \"Raina's release came early, at 80\".\n- When the story plainly shows someone on the verge, the agent reports it and their bar catches up to On the edge. Only in a scene, and not during afterglow.\n- The prompt names who isn't ready yet as a limit: \"Not ready to climax yet: Raina, Silvère. Keep building; climax comes only once they are On the edge.\" It replaces \"No one is close to release yet\", which the model read as a status, not a limit.",
+          "highlight": false
+        },
+        {
           "version": "0.1.5",
           "date": "2026-12-15",
           "notes": "- Smaller gains, so a scene takes several turns to build: slight +1, moderate +3, strong +5, surge +10 (were +3, +8, +15, +25). Drops are unchanged. For a person who should heat up faster, raise their warm-up or build-up speed.",

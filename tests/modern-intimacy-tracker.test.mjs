@@ -81,26 +81,26 @@ test("the agent's words become points; responsiveness scales gains only", () => 
   assert.equal(changePoints("strong", quick, { ...person, refractoryLeft: 5 }), 2.5);
 });
 
-test("with intimate mode off, the bar stops at the everyday ceiling and release is ignored", () => {
+test("with intimate mode off, the bar stops at the everyday ceiling, but a release the story shows is still recorded", () => {
   const start = stateWith({ [KEN]: { bar: 75, stage: 3 } });
+  const capped = applyAgentResult(start, { people: { p2: { arousal: "surge" } } }, { resolve });
+  assert.equal(capped.state.people[KEN].bar, 70);
   const { state, summary } = applyAgentResult(
     start,
     { people: { p2: { arousal: "surge", release: "normal" } } },
     { resolve },
   );
-  assert.equal(state.people[KEN].bar, 70);
-  assert.equal(summary.releases, 0);
-  assert.match(state.notes[0], /intimate mode is off/);
+  assert.equal(summary.releases, 1);
+  assert.equal(state.people[KEN].bar, 30);
+  assert.match(state.notes[0], /Ken's release came while intimate mode was off/);
 });
 
-test("a release needs On the edge and no refractory, then drops the bar, starts refractory and adds fatigue", () => {
+test("a release the story shows is always recorded: it drops the bar, starts refractory and adds fatigue", () => {
   const profiles = { [KEN]: { ...DEFAULT_PROFILE, releaseDrop: 50, refractoryMinutes: 30 } };
   const start = stateWith(
     { [AVA]: { bar: 60, stage: 2 }, [KEN]: { bar: 90, stage: 3 } },
     { mode: true, participants: [AVA, KEN] },
   );
-  const early = applyAgentResult(start, { people: { p2: { release: "normal" } } }, { resolve, profiles });
-  assert.equal(early.summary.releases, 0);
   const done = applyAgentResult(
     start,
     { people: { p2: { arousal: "surge", release: "intense" } }, exertion: "high" },
@@ -108,17 +108,42 @@ test("a release needs On the edge and no refractory, then drops the bar, starts 
   );
   const ken = done.state.people[KEN];
   assert.equal(done.summary.releases, 1);
+  assert.deepEqual(done.summary.early, []);
   assert.equal(ken.bar, 50);
   assert.equal(ken.refractoryLeft, 30);
   assert.equal(ken.fatigue, 37.5);
+  assert.deepEqual(ken.lastChange, { word: "release", points: -40 });
   assert.deepEqual(
     done.shared.intimate.set.map((entry) => entry.key).sort(),
     [`pair:${KEN}|${AVA}`, `person:${KEN}`].sort(),
   );
-  const hot = { ...done.state, people: { ...done.state.people, [KEN]: { ...ken, bar: 120, stage: 4 } } };
-  const again = applyAgentResult(hot, { people: { p2: { release: "light" } } }, { resolve, profiles });
-  assert.equal(again.summary.releases, 0);
-  assert.match(again.state.notes.at(-1), /refractory/);
+  const again = applyAgentResult(done.state, { people: { p2: { release: "light" } } }, { resolve, profiles });
+  assert.equal(again.summary.releases, 1);
+  assert.equal(again.state.people[KEN].refractoryLeft, 30);
+  assert.match(again.state.notes.at(-1), /Ken's release came during afterglow/);
+});
+
+test("a release that comes before the edge is recorded from the release point and noted as early", () => {
+  const profiles = { [KEN]: { ...DEFAULT_PROFILE, releaseDrop: 50 } };
+  const start = stateWith({ [KEN]: { bar: 80, stage: 3 } }, { mode: true, participants: [KEN] });
+  const { state, summary } = applyAgentResult(start, { people: { p2: { release: "normal" } } }, { resolve, profiles });
+  assert.equal(summary.releases, 1);
+  assert.deepEqual(summary.early, ["Ken: early, at 80"]);
+  assert.equal(state.people[KEN].bar, 50);
+  assert.equal(state.people[KEN].releasedThisScene, true);
+  assert.match(state.notes.at(-1), /Ken's release came early, at 80\./);
+});
+
+test("when the story shows someone on the verge, the bar catches up to the edge, only in a scene", () => {
+  const start = stateWith({ [KEN]: { bar: 66, stage: 3 } }, { mode: true, participants: [KEN] });
+  const { state } = applyAgentResult(start, { people: { p2: { close: true } } }, { resolve });
+  assert.equal(state.people[KEN].bar, 100);
+  assert.equal(state.people[KEN].stage, 4);
+  assert.deepEqual(state.people[KEN].lastChange, { word: "close", points: 34 });
+  const outside = applyAgentResult({ ...start, mode: false }, { people: { p2: { close: true } } }, { resolve });
+  assert.ok(outside.state.people[KEN].bar < 100);
+  const after = stateWith({ [KEN]: { bar: 30, stage: 1, refractoryLeft: 10 } }, { mode: true, participants: [KEN] });
+  assert.equal(applyAgentResult(after, { people: { p2: { close: true } } }, { resolve }).state.people[KEN].bar, 30);
 });
 
 test("ending the scene marks anyone left on the edge as unfinished, cuts the bar and records last intimate", () => {
@@ -725,15 +750,16 @@ test("refs the agent writes inside its text become names", () => {
   assert.equal(state.people[AVA].overlay[0].where, "on Ken's chair");
 });
 
-test("the release rule is sent in full only once someone is On the edge", () => {
+test("below the edge the prompt names who isn't ready yet; the release rule comes only once someone is On the edge", () => {
   const calm = stateWith(
     { [AVA]: { bar: 70, stage: 3 }, [KEN]: { bar: 40, stage: 2 } },
     { mode: true, participants: [AVA, KEN] },
   );
-  assert.match(promptBlock(calm), /No one is close to release yet\./);
+  assert.match(promptBlock(calm), /Not ready to climax yet: Ava, Ken\. Keep building/);
   assert.doesNotMatch(promptBlock(calm), /never automatic/);
   const edge = { ...calm, people: { ...calm.people, [AVA]: { ...calm.people[AVA], bar: 105, stage: 4 } } };
   assert.match(promptBlock(edge), /never automatic/);
+  assert.match(promptBlock(edge), /Not ready to climax yet: Ken\./);
 });
 
 test("a run while the newest message is the user's is saved on that message, not on the reply before it", () => {

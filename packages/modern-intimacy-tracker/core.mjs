@@ -1091,7 +1091,7 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
   const state = cloneState(input);
   const starts = Object.fromEntries(Object.entries(isRecord(input?.people) ? input.people : {}).map(([key, person]) => [key, person?.turnStart]));
   const shared = { supplies: { add: [], update: [], remove: [] }, intimate: { set: [] } };
-  const summary = { mode: null, people: 0, releases: 0, ignored: [], position: false, supplies: 0, custom: 0 };
+  const summary = { mode: null, people: 0, releases: 0, early: [], position: false, supplies: 0, custom: 0 };
   const update = isRecord(result?.updates) ? result.updates : isRecord(result) ? result : {};
   // The agent sometimes writes refs ("facing p2") inside its own text; the main model knows people by name.
   const named = (text) =>
@@ -1148,8 +1148,13 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
       person.bar += points;
       touched = true;
     }
+    // The story is canon: when it shows someone on the verge, the bar catches up to the edge.
+    if (change.close === true && state.mode && !person.locks.bar && person.refractoryLeft <= 0 && person.bar < profile.releaseThreshold) {
+      person.bar = profile.releaseThreshold;
+      touched = true;
+    }
     person = settle(person, profile, state.mode);
-    if (worded.has(key)) person.lastChange = { word, points: round(person.bar - barBefore) };
+    if (worded.has(key) || change.close === true) person.lastChange = { word: change.close === true ? "close" : word, points: round(person.bar - barBefore) };
 
     if (change.held === true && !person.releasedThisScene && person.bar >= profile.releaseThreshold - 10) {
       person.unfinished = true;
@@ -1158,31 +1163,34 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
 
     const intensity = INTENSITY[change.release];
     if (intensity) {
-      const reason = !state.mode
-        ? "intimate mode is off"
-        : person.stage < EDGE_STAGE
-          ? "they weren't On the edge"
-          : person.refractoryLeft > 0
-            ? "they were still in refractory"
+      // The story is canon: a release it shows is always recorded. One that came before the tracker expected it is
+      // noted, so the panel shows where the pacing slipped.
+      const name = person.name || who;
+      const early = !state.mode
+        ? "while intimate mode was off"
+        : person.refractoryLeft > 0
+          ? "during afterglow"
+          : person.stage < EDGE_STAGE
+            ? `early, at ${Math.round(person.bar)}`
             : null;
-      if (reason) {
-        summary.ignored.push(`${person.name || who}: ${reason}`);
-        state.notes.push(`A release for ${person.name || who} was ignored: ${reason}.`);
-      } else {
-        if (!person.locks.bar) person.bar = round(person.bar * (1 - profile.releaseDrop / 100));
-        person.refractoryLeft = profile.refractoryMinutes;
-        person.unfinished = false;
-        person.releasedThisScene = true;
-        person.fatigue += profile.fatiguePerRelease * intensity * exertion;
-        summary.releases += 1;
-        addParticipant(state, key);
-        const partners = state.participants.filter((other) => other !== key);
-        state.people[key] = person;
-        const names = namesOf(state, [key, ...partners]);
-        shared.intimate.set.push({ key: `person:${key}`, clock: state.clock, note: state.position?.label ?? "", names });
-        for (const other of partners) shared.intimate.set.push({ key: pairKey(key, other), clock: state.clock, note: state.position?.label ?? "", names });
-        touched = true;
+      if (early) {
+        summary.early.push(`${name}: ${early}`);
+        state.notes.push(`${name}'s release came ${early}.`);
       }
+      if (!person.locks.bar) person.bar = round(Math.max(person.bar, profile.releaseThreshold) * (1 - profile.releaseDrop / 100));
+      person.refractoryLeft = profile.refractoryMinutes;
+      person.unfinished = false;
+      person.releasedThisScene = true;
+      person.fatigue += profile.fatiguePerRelease * intensity * exertion;
+      summary.releases += 1;
+      addParticipant(state, key);
+      const partners = state.participants.filter((other) => other !== key);
+      state.people[key] = person;
+      const names = namesOf(state, [key, ...partners]);
+      shared.intimate.set.push({ key: `person:${key}`, clock: state.clock, note: state.position?.label ?? "", names });
+      for (const other of partners) shared.intimate.set.push({ key: pairKey(key, other), clock: state.clock, note: state.position?.label ?? "", names });
+      person.lastChange = { word: "release", points: round(person.bar - barBefore) };
+      touched = true;
     }
 
     if (change.slept === true) {
@@ -1525,12 +1533,13 @@ export function promptBlock(state, { profiles = {}, fields = [], supplies = [], 
     const person = state.people[key];
     if (person) lines.push(`- ${describe(key, person, { full: true })}`);
   }
-  const nearRelease = sceneKeys.some((key) => (state.people[key]?.stage ?? 0) >= EDGE_STAGE);
-  lines.push(
-    nearRelease
-      ? "Release is possible for someone On the edge when the story gets there; it is never automatic, and afterglow blocks it. Can't hold back means release in the next reply unless the story stops it."
-      : "No one is close to release yet.",
-  );
+  // Pacing is a limit, not a status: name who isn't ready, so the main model doesn't write a climax the bar can't back.
+  const scenePeople = sceneKeys.map((key) => state.people[key]).filter(Boolean);
+  const notReady = scenePeople.filter((person) => person.stage < EDGE_STAGE && person.refractoryLeft <= 0).map((person) => person.name);
+  if (notReady.length) lines.push(`Not ready to climax yet: ${notReady.join(", ")}. Keep building; climax comes only once they are On the edge.`);
+  if (scenePeople.some((person) => person.stage >= EDGE_STAGE && person.refractoryLeft <= 0)) {
+    lines.push("On the edge means release is possible when the story gets there, never automatic. Can't hold back means release in the next reply unless the story stops it.");
+  }
   const here = supplies.filter((supply) => supply.quantity.toLowerCase() !== "out" && supply.quantity !== "0").slice(0, LIMITS.promptSupplies);
   if (here.length) lines.push(`Supplies: ${here.map((supply) => `${supply.item}${supply.quantity ? ` (${supply.quantity})` : ""}${supply.holder ? `, ${supply.holder}` : ""}`).join("; ")}.`);
   if (includeIntimate) {

@@ -20,7 +20,7 @@ The switch at the top decides what the tracker does.
 
 | | Off | On |
 | --- | --- | --- |
-| Arousal | Tracked, but never above the person's everyday ceiling. Release can't happen. | Tracked up to the can't-hold point. Release is possible from the release threshold. |
+| Arousal | Tracked, but never above the person's everyday ceiling. | Tracked up to the can't-hold point. Release is expected from the release threshold. |
 | Position, clothing, supplies | Not tracked or sent | Tracked and sent |
 | What the model sees | Arousal stages, and when they were last intimate | The whole scene |
 
@@ -72,10 +72,11 @@ The middle stages move with the person's release threshold.
 - **Gains shrink near the top.** Below Heated every word counts in full. From Heated up to the release threshold, slight counts for nothing, moderate for a quarter, strong for half and surge in full. Past the release threshold, only strong (a quarter) and surge push it further. Talk and walking to the bedroom can make someone Heated, but reaching the edge takes sexual contact.
 - **Quiet replies cool it.** Outside a scene, a reply with no change for someone moves their bar 2 points back toward their baseline, 1 while they're unfinished.
 - **The model sees what a stage means and where it's heading.** Each line has the stage, whether it's rising or cooling, a short meaning such as "wants it badly; hard to think of much else", and, outside a scene, how the person shows it.
-- **Afterglow** shows while refractory runs. Release can't happen then, and arousal builds at a quarter of the speed. End it early with the × on its chip.
+- **Afterglow** shows while refractory runs. Arousal builds at a quarter of the speed. End it early with the × on its chip.
 - **Unfinished** marks someone left on the edge. Their bar falls back at half speed until it's near their baseline. Toggle it on the card.
 - Outside a scene, the bar also drifts back toward the person's baseline as story time passes.
-- **The release rule is sent only when it matters.** Until someone is On the edge, the scene block just says no one is close to release yet.
+- **The story decides on release.** The model is told who isn't ready yet: "Not ready to climax yet: Raina. Keep building; climax comes only once they are On the edge." The full release rule is sent only once someone is On the edge. If the story writes a climax anyway, before the edge, during afterglow or with intimate mode off, the tracker records it from the release threshold and notes it on the panel, such as "Raina's release came early, at 80".
+- **The bar catches up with the story.** When the story plainly shows someone on the verge, their bar is lifted to On the edge. Only in a scene, and not during afterglow.
 
 ## Profiles
 
@@ -87,7 +88,7 @@ Open **Profile** on a card to set how that person responds. A profile is shared 
 | Warm-up speed | How fast arousal builds from calm to interested, in a scene or not. | ×1 |
 | Build-up speed | How fast it builds from Heated up. Between interested and heated the two speeds blend, so you can make someone slow to get interested but quick once they are, or the other way round. | ×1 |
 | Everyday ceiling | The hard cap while intimate mode is off. | 70 |
-| Release threshold | Release is possible from here, never automatic. | 100 |
+| Release threshold | Release is expected from here, never automatic. | 100 |
 | Can't-hold point | Past this, the next reply practically requires release. | 150 |
 | Post-release drop | The share of the bar lost at release. | 70% |
 | Refractory | Story-time cooldown after release, in seconds, minutes or hours. | 20 minutes |
