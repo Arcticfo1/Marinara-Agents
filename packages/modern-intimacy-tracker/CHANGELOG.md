@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4 — 2026-12-15
+
+- The tracker saves its state on the newest message, whoever wrote it. A run after the model writes your turn no longer recalculates the reply before it, which threw away corrections and applied a fresh change on top.
+- A change you make in the panel holds when the trackers run on the same message again.
+- Each card shows what the tracker reported for that person on the message on screen, such as “surge”, +12.5. Only you see it.
+- The agent is told that kissing, undressing or straddling is “strong” at most, and to count only what is new since its last turn.
+
 ## 0.1.3 — 2026-12-14
 
 - Gains shrink near the top of the bar. From Heated, everyday touch barely moves it; past the release threshold only sexual contact does. Someone who starts a scene Heated no longer reaches the edge on the way to the bedroom.

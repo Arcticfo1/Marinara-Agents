@@ -5,6 +5,7 @@ import {
   DEFAULT_PROFILE,
   advanceState,
   agentContext,
+  anchorEdits,
   applyAgentResult,
   applyChatAction,
   applySharedChanges,
@@ -22,6 +23,7 @@ import {
   personaRows,
   promptBlock,
   reconcileOverlay,
+  replayEdits,
   responsivenessAt,
   resolveChatState,
   resolveShared,
@@ -732,4 +734,63 @@ test("the release rule is sent in full only once someone is On the edge", () => 
   assert.doesNotMatch(promptBlock(calm), /never automatic/);
   const edge = { ...calm, people: { ...calm.people, [AVA]: { ...calm.people[AVA], bar: 105, stage: 4 } } };
   assert.match(promptBlock(edge), /never automatic/);
+});
+
+test("a run while the newest message is the user's is saved on that message, not on the reply before it", () => {
+  let messages = [msg("u1", "user"), msg("a1", "assistant")];
+  let doc = writeChatState(undefined, currentAnchor(messages), stateWith({ [KEN]: { bar: 70, stage: 3 } }), messages);
+  messages = [...messages, msg("u2", "user")];
+  assert.equal(currentAnchor(messages), "u2:0");
+  const base = resolveTurnBase(doc, messages);
+  assert.equal(base.anchor, "a1:0");
+  assert.equal(base.state.people[KEN].bar, 70);
+  doc = writeChatState(
+    doc,
+    currentAnchor(messages),
+    { ...base.state, people: { ...base.state.people, [KEN]: { ...base.state.people[KEN], bar: 80 } } },
+    messages,
+  );
+  assert.equal(doc.states["a1:0"].people[KEN].bar, 70);
+  messages = [...messages, msg("a2", "assistant")];
+  assert.equal(resolveTurnBase(doc, messages).state.people[KEN].bar, 80);
+});
+
+test("a correction made on the panel holds when the tracker runs on the same message again", () => {
+  const messages = [msg("u1", "user"), msg("a1", "assistant")];
+  const profiles = { [KEN]: { ...DEFAULT_PROFILE, responsiveness: 0.5, responsivenessHigh: 0.5 } };
+  let doc = writeChatState(undefined, "base", stateWith({ [KEN]: { bar: 90, stage: 3 } }, { mode: true }), messages);
+  const run = () => {
+    const applied = applyAgentResult(
+      advanceState(resolveTurnBase(doc, messages).state, { roster, profiles }).state,
+      { people: { p2: { arousal: "surge" } } },
+      { resolve, profiles },
+    );
+    const state = replayEdits(applied.state, anchorEdits(doc, "a1:0"), { profiles });
+    doc = writeChatState(doc, "a1:0", state, messages);
+    return resolveChatState(doc, messages).state.people[KEN];
+  };
+  assert.equal(run().bar, 102.5);
+  const edit = { type: "setPerson", key: KEN, bar: 70 };
+  const corrected = applyChatAction(resolveChatState(doc, messages).state, edit, { profiles }).state;
+  doc = writeChatState(doc, "a1:0", corrected, messages, undefined, { edit });
+  assert.equal(anchorEdits(doc, "a1:0").length, 1);
+  const again = run();
+  assert.equal(again.bar, 70);
+  assert.equal(anchorEdits(doc, "a1:0").length, 1);
+  assert.deepEqual(again.lastChange, { word: "surge", points: 12.5 });
+});
+
+test("each person's change on a message is recorded for the panel, and cleared on the next", () => {
+  const profiles = { [KEN]: { ...DEFAULT_PROFILE, responsiveness: 0.5, responsivenessHigh: 0.5 } };
+  const start = stateWith({ [AVA]: { bar: 40, stage: 2 }, [KEN]: { bar: 60, stage: 2 } });
+  const { state } = applyAgentResult(
+    advanceState(start, { roster, profiles }).state,
+    { people: { p2: { arousal: "strong" } } },
+    { resolve, profiles },
+  );
+  assert.deepEqual(state.people[KEN].lastChange, { word: "strong", points: 7.5 });
+  assert.equal(state.people[AVA].lastChange.word, "quiet");
+  assert.ok(state.people[AVA].lastChange.points < 0);
+  const next = advanceState(state, { roster, profiles }).state;
+  assert.equal(next.people[KEN].lastChange, null);
 });

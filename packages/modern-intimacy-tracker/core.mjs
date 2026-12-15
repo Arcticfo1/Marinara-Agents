@@ -33,6 +33,7 @@ const MAX_ELAPSED = 60 * 24 * 30;
 
 export const LIMITS = Object.freeze({
   anchors: 400,
+  edits: 20,
   name: 60,
   overlay: 12,
   item: 60,
@@ -101,6 +102,8 @@ export const TAPER = Object.freeze({
   heated: Object.freeze({ slight: 0, moderate: 0.25, strong: 0.5, surge: 1 }),
   edge: Object.freeze({ slight: 0, moderate: 0, strong: 0.25, surge: 1 }),
 });
+/** Panel changes that are applied again when the tracker reruns on the same message. */
+const REPLAYED_ACTIONS = new Set(["setMode", "answerAsk", "setPerson", "setPosition", "setSceneCustom"]);
 /** Points a quiet reply (no arousal word) takes off outside a scene, toward the baseline. */
 export const QUIET_COOL = 2;
 export const INTENSITY = Object.freeze({ light: 0.5, normal: 1, intense: 1.5 });
@@ -182,7 +185,7 @@ export function anchorKey(messageId, swipeIndex) {
 export function currentAnchor(messages) {
   for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role === "assistant") return anchorKey(message.id, message.activeSwipeIndex);
+    if (typeof message?.id === "string") return anchorKey(message.id, message.activeSwipeIndex);
   }
   return BASE_ANCHOR;
 }
@@ -195,7 +198,7 @@ export function resolveAnchored(states, messages, { skip = null } = {}) {
   const map = isRecord(states) ? states : {};
   for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role !== "assistant") continue;
+    if (typeof message?.id !== "string") continue;
     const key = anchorKey(message.id, message.activeSwipeIndex);
     if (key !== skip && isRecord(map[key])) return { anchor: key, value: map[key] };
   }
@@ -207,7 +210,7 @@ export function resolveAnchored(states, messages, { skip = null } = {}) {
 export function currentSource(chatId, messages) {
   for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role === "assistant" && typeof message.id === "string") {
+    if (typeof message?.id === "string") {
       return { chatId, messageId: message.id, swipe: Number.isInteger(message.activeSwipeIndex) ? message.activeSwipeIndex : 0 };
     }
   }
@@ -422,6 +425,7 @@ export function emptyPerson(name = "") {
     fatigueStage: 0,
     refractoryLeft: 0,
     trend: "steady",
+    lastChange: null,
     unfinished: false,
     releasedThisScene: false,
     overlay: [],
@@ -508,6 +512,10 @@ function normalizeStoredPerson(raw) {
   person.fatigueStage = Number.isInteger(raw.fatigueStage) ? clamp(raw.fatigueStage, 0, FATIGUE_STAGES.length - 1) : 0;
   person.refractoryLeft = finite(raw.refractoryLeft) ? clamp(raw.refractoryLeft, 0, MAX_ELAPSED) : 0;
   person.trend = TRENDS.includes(raw.trend) ? raw.trend : "steady";
+  person.lastChange =
+    isRecord(raw.lastChange) && typeof raw.lastChange.word === "string" && finite(raw.lastChange.points)
+      ? { word: clean(raw.lastChange.word, 20), points: raw.lastChange.points }
+      : null;
   person.unfinished = raw.unfinished === true;
   person.releasedThisScene = raw.releasedThisScene === true;
   person.overlay = normalizeOverlay(raw.overlay);
@@ -570,9 +578,11 @@ export function resolveTurnBase(document, messages) {
 }
 
 /** Store a state at an anchor, dropping anchors whose message is gone and the oldest past the limit. */
-export function writeChatState(document, anchor, state, messages, now = new Date().toISOString()) {
+export function writeChatState(document, anchor, state, messages, now = new Date().toISOString(), { edit = null } = {}) {
   const states = isRecord(document?.states) ? { ...document.states } : {};
-  states[anchor] = { ...normalizeChatState(state), updatedAt: now };
+  const edits = anchorEdits(document, anchor);
+  if (edit && REPLAYED_ACTIONS.has(edit.type)) edits.push(edit);
+  states[anchor] = { ...normalizeChatState(state), ...(edits.length ? { edits: edits.slice(-LIMITS.edits) } : {}), updatedAt: now };
   const liveIds = new Set((messages ?? []).map((message) => message?.id).filter(Boolean));
   for (const key of Object.keys(states)) {
     if (key === BASE_ANCHOR || key === anchor) continue;
@@ -584,6 +594,28 @@ export function writeChatState(document, anchor, state, messages, now = new Date
     for (const key of keys.slice(0, keys.length + 1 - LIMITS.anchors)) delete states[key];
   }
   return { schemaVersion: SCHEMA_VERSION, settings: chatSettings(document), states };
+}
+
+/** The author's panel changes on one message, oldest first. */
+export function anchorEdits(document, anchor) {
+  const edits = document?.states?.[anchor]?.edits;
+  return Array.isArray(edits) ? edits.filter((edit) => isRecord(edit) && REPLAYED_ACTIONS.has(edit.type)) : [];
+}
+
+/**
+ * Apply the author's panel changes again after the tracker runs on the same message once more, so a correction holds
+ * through a rerun. An edit that no longer applies is skipped.
+ */
+export function replayEdits(state, edits, options = {}) {
+  let next = state;
+  for (const edit of edits) {
+    try {
+      next = applyChatAction(next, edit, options).state;
+    } catch {
+      // A person or field that is gone: nothing to put back.
+    }
+  }
+  return next;
 }
 
 // ── Custom fields ──
@@ -1035,6 +1067,7 @@ export function advanceState(previous, { roster = [], clock = null, profiles = {
     if (!seen.has(key) && roster.length > 0) person.present = false;
     const profile = profileOf(profiles, key);
     state.people[key] = settle(passTime(person, profile, minutes, state.mode), profile, state.mode);
+    state.people[key].lastChange = null;
     // Where the bar stood at the start of this reply, for the trend the agent turn records. Never stored.
     state.people[key].turnStart = person.bar ?? profile.baseline;
   }
@@ -1110,11 +1143,13 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
     let touched = false;
 
     const points = changePoints(change.arousal, profile, person, { modeOn: state.mode });
+    const barBefore = person.bar;
     if (points !== 0 && !person.locks.bar) {
       person.bar += points;
       touched = true;
     }
     person = settle(person, profile, state.mode);
+    if (worded.has(key)) person.lastChange = { word, points: round(person.bar - barBefore) };
 
     if (change.held === true && !person.releasedThisScene && person.bar >= profile.releaseThreshold - 10) {
       person.unfinished = true;
@@ -1184,7 +1219,10 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
       const bar = person.bar > profile.baseline
         ? Math.max(profile.baseline, person.bar - step)
         : Math.min(profile.baseline, person.bar + step);
-      if (bar !== person.bar) state.people[key] = settle({ ...person, bar }, profile, state.mode);
+      if (bar !== person.bar) {
+        const settled = settle({ ...person, bar }, profile, state.mode);
+        state.people[key] = { ...settled, lastChange: { word: "quiet", points: round(settled.bar - person.bar) } };
+      }
     }
   }
 

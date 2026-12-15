@@ -614,6 +614,12 @@
     "modern-intimacy-tracker": {
       "versions": [
         {
+          "version": "0.1.4",
+          "date": "2026-12-15",
+          "notes": "- The tracker saves its state on the newest message, whoever wrote it. A run after the model writes your turn no longer recalculates the reply before it, which threw away corrections and applied a fresh change on top.\n- A change you make in the panel holds when the trackers run on the same message again.\n- Each card shows what the tracker reported for that person on the message on screen, such as “surge”, +12.5. Only you see it.\n- The agent is told that kissing, undressing or straddling is “strong” at most, and to count only what is new since its last turn.",
+          "highlight": false
+        },
+        {
           "version": "0.1.3",
           "date": "2026-12-14",
           "notes": "- Gains shrink near the top of the bar. From Heated, everyday touch barely moves it; past the release threshold only sexual contact does. Someone who starts a scene Heated no longer reaches the edge on the way to the bedroom.\n- Responsiveness is now two settings: **Warm-up speed**, for calm to interested, and **Build-up speed**, from Heated up, blended in between. Both apply all the time, not only in a scene. A profile saved earlier uses its one value for both.\n- Outside a scene, a reply with no change for someone lets their bar cool 2 points toward their baseline, so it no longer sits at the everyday ceiling.\n- The default everyday ceiling is now 70. A profile you saved keeps its own.\n- The prompt names people where the tracker had written \"p1\" or \"p2\", and gives the full release rule only once someone is On the edge.",

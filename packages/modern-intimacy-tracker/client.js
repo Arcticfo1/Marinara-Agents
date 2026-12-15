@@ -33,6 +33,11 @@
     { key: "fatiguePerRelease", label: "Fatigue per release", min: 0, max: 100, step: 1, help: "Fatigue a normal release adds." },
     { key: "fatigueRecovery", label: "Fatigue recovery", min: 0, max: 100, step: 1, help: "Fatigue lost per story hour." },
   ];
+  /** What the tracker reported for this person on the message on screen, for the author only. */
+  const changeText = ({ word, points }) => {
+    const amount = points > 0 ? `+${points}` : points < 0 ? `\u2212${Math.abs(points)}` : "no change";
+    return word === "quiet" ? `This message: nothing charged, ${amount}` : `This message: \u201c${word}\u201d, ${amount}`;
+  };
   const EXPRESSION_OPTIONS = [
     ["", "Not set: left to the story"],
     ["bold", "Bold: may make the first move"],
@@ -556,6 +561,7 @@
         { style: { display: "grid", gap: "0.25rem" } },
         el("div", { class: "bar-row" }, el("span", { class: "label", text: "Arousal" }), meter, value, this.lockButton(person.locks.bar, `${person.name}'s arousal`, () => this.setPerson(person, { locks: { bar: !person.locks.bar } }))),
         el("div", { class: "bar-row small" }, el("span", { class: "label", text: "Fatigue" }), fatigue, el("span", { class: "muted", text: person.fatigueStage })),
+        ...(person.lastChange ? [el("span", { class: "note", text: changeText(person.lastChange) })] : []),
       );
     }
 

@@ -64,7 +64,7 @@ The middle stages move with the person's release threshold.
   | slight | a glance, a compliment, a passing thought | +3 |
   | moderate | flirting, teasing, a lingering touch, a light kiss | +8 |
   | strong | deep kissing, hands roaming, sustained close contact | +15 |
-  | surge | explicit sexual touch, only in intimate mode | +25 |
+  | surge | direct sexual touch or sex itself, only in intimate mode (kissing, undressing or straddling is strong at most) | +25 |
   | drop | the moment cools, or ordinary talk with nothing charged | −8 |
   | drop a lot | an interruption, awkwardness, pain, fear, bad news | −20 |
 
@@ -140,7 +140,11 @@ Under **Custom fields**, add your own fields for the whole scene or for each per
 
 Each reply keeps its own scene. Swiping to another reply, or deleting it, takes that reply's changes away. That includes supplies and last-intimate entries the tracker wrote. Your own edits stay.
 
-Rerunning the trackers on a reply replaces what the tracker wrote for that reply; it doesn't add the same changes again. A change you made in the panel on that same reply is replaced too, so make corrections after the rerun.
+The tracker saves its state on the newest message, whoever wrote it. When the model writes your turn for you, that run is saved on your message and leaves the reply before it alone.
+
+Rerunning the trackers on a message replaces what the tracker wrote for that message; it doesn't add the same changes again. A change you made in the panel on that message holds through the rerun. A new swipe is a different message and starts without it.
+
+Under each arousal bar, the card shows what the tracker reported for that person on the message on screen, such as “surge”, +12.5, or “nothing charged” when the bar cooled on a quiet message. Only you see it; it never goes into the prompt.
 
 ## Using another device
 

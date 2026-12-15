@@ -8,6 +8,7 @@ import {
   SCHEMA_VERSION,
   SHARED_KIND,
   advanceState,
+  anchorEdits,
   agentContext,
   agoLabel,
   applyAgentResult,
@@ -28,6 +29,7 @@ import {
   personaRows,
   profileOf,
   promptBlock,
+  replayEdits,
   hasSource,
   resolveChatState,
   resolveTurnBase,
@@ -367,8 +369,13 @@ function createRepository(runtime) {
         resolve,
         supplyIds: turn.shared.resolved.supplies.map((supply) => supply.id),
       });
+      // A correction made on the panel for this message holds when the tracker runs on it again.
+      const state = replayEdits(applied.state, anchorEdits(turn.stored.data, turn.anchor), {
+        profiles: turn.shared.resolved.profiles,
+        fields: turn.shared.resolved.fields,
+      });
       // Saving every turn, changes or not, pins this swipe to the state it was written with and lets time pass.
-      await saveChat(turn.chat, turn.stored, writeChatState(turn.stored.data, turn.anchor, applied.state, turn.messages));
+      await saveChat(turn.chat, turn.stored, writeChatState(turn.stored.data, turn.anchor, state, turn.messages));
       await writeShared(turn.chat, turn.messages, applied.shared, { source: turn.source });
       return { anchor: turn.anchor, ...applied.summary };
     });
@@ -418,6 +425,7 @@ function createRepository(runtime) {
         refractoryLeft: person?.refractoryLeft ?? 0,
         refractoryLabel: durationLabel(person?.refractoryLeft ?? 0),
         unfinished: person?.unfinished ?? false,
+        lastChange: snap.stateAnchor === snap.anchor ? person?.lastChange ?? null : null,
         overlay: person?.overlay ?? [],
         outfit,
         locks: person?.locks ?? { bar: false, overlay: false, custom: false },
@@ -463,7 +471,7 @@ function createRepository(runtime) {
           profiles: snap.shared.resolved.profiles,
           fields: snap.shared.resolved.fields,
         });
-        await saveChat(snap.chat, snap.stored, writeChatState(snap.stored.data, snap.anchor, state, snap.messages));
+        await saveChat(snap.chat, snap.stored, writeChatState(snap.stored.data, snap.anchor, state, snap.messages, undefined, { edit: action }));
         await writeShared(snap.chat, snap.messages, { intimate: { set: intimate } }, { source: null });
       });
     } else if (type === "settings") {
