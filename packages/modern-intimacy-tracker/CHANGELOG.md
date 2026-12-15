@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7 — 2026-12-15
+
+- The section can be collapsed, like the built-in tracker sections: click its header (the heart and "Intimacy"). It stays collapsed across chats and reloads on this browser. While collapsed, the header shows "Scene" when intimate mode is on, and a pending "Start intimate mode?" question still shows.
+
 ## 0.1.6 — 2026-12-15
 
 - The story decides on release. A climax the story shows is always recorded, even before the edge, during afterglow or with intimate mode off: the bar drops from the release threshold, refractory starts and last intimate is written. If it came before the tracker expected, the panel notes it, such as "Raina's release came early, at 80".

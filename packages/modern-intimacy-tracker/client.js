@@ -10,6 +10,7 @@
   const BAR_MAX = 150;
   const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
   const SECTION_TITLE = "Modern Intimacy Tracker";
+  const COLLAPSE_KEY = "modern-intimacy-tracker:collapsed";
   const OVERLAY_STATES = ["off", "open", "pushed aside", "half off"];
   const AGENT_MODE_LABELS = { ask: "Ask me", auto: "Switch on its own", manual: "Only I switch it" };
   const icon = (paths) =>
@@ -20,6 +21,7 @@
     remove: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
     add: icon('<path d="M5 12h14"/><path d="M12 5v14"/>'),
     person: icon('<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/>'),
+    chevron: icon('<path d="m6 9 6 6 6-6"/>'),
     heart: icon('<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>'),
   };
   const PROFILE_INPUTS = [
@@ -130,6 +132,20 @@
     * { box-sizing: border-box; }
     .body { display: grid; gap: 0.5rem; padding: 0.5rem; font: inherit; color: var(--foreground, #f4f4f5);
       font-size: calc(0.8125rem * var(--tracker-panel-font-scale, 1)); }
+    .section-head { display: flex; align-items: center; gap: 0.25rem; width: 100%; min-height: 1.75rem; margin: 0; padding: 0 0.125rem;
+      border: 0; border-radius: var(--radius-sm, 0.25rem); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; user-select: none; }
+    .section-head:hover { background: color-mix(in oklab, var(--accent, #3f3f46) 18%, transparent); }
+    .section-head .chevron, .section-head .section-icon { display: inline-flex; flex: none; color: var(--tracker-profile-icon, var(--muted-foreground, #a1a1aa)); }
+    .section-head .chevron { opacity: 0.6; transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1); }
+    .section-head .chevron svg { width: 11px; height: 11px; }
+    .section-head .chevron.collapsed { transform: rotate(-90deg); }
+    .section-head .section-icon { opacity: 0.75; }
+    .section-head .section-icon svg { width: 13px; height: 13px; }
+    .section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.08em; font-size: calc(0.625rem * var(--tracker-panel-font-scale, 1)); color: color-mix(in oklab, var(--foreground, #f4f4f5) 62%, transparent); }
+    .section-badge { flex: none; border-radius: 999px; padding: 0 0.375rem; font-size: calc(0.625rem * var(--tracker-panel-font-scale, 1));
+      background: color-mix(in oklab, var(--primary, #a78bfa) 22%, transparent); color: var(--foreground, #f4f4f5); }
+    @media (prefers-reduced-motion: reduce) { .section-head .chevron { transition: none; } }
     .bar-row, .mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.5rem; }
     .card, .box { display: grid; gap: 0.375rem; border-radius: var(--radius-sm, 0.5rem); padding: 0.5rem;
       background: color-mix(in oklab, var(--muted, #27272a) 22%, transparent); }
@@ -204,7 +220,7 @@
     .profile-grid { display: grid; gap: 0.25rem 0.5rem; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
     .profile-grid input[type="number"] { width: 5.5rem; }
     .profile-grid .help { grid-column: 1 / -1; margin-top: -0.2rem; }
-    button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--primary, #a78bfa); outline-offset: 1px; }
+    button:focus-visible, .section-head:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--primary, #a78bfa); outline-offset: 1px; }
     button:disabled { opacity: 0.45; cursor: default; }
     .note, .error { margin: 0; padding: 0.125rem; font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); line-height: 1.4; }
     .note { color: var(--muted-foreground, #a1a1aa); }
@@ -231,6 +247,13 @@
       this._timer = null;
       this._dialog = null;
       this._open = new Set(["supplies"]);
+      this._collapsed = (() => {
+        try {
+          return globalThis.localStorage?.getItem(COLLAPSE_KEY) === "1";
+        } catch {
+          return false;
+        }
+      })();
       this._drafts = { overlay: {}, supply: { item: "", quantity: "", holder: "" } };
       this.onCapabilityProps = () => this.syncProps();
       this.onVisibility = () => this.schedulePoll();
@@ -368,6 +391,12 @@
       const body = el("div", { class: "body" });
       root.append(el("style", { text: STYLE }), body);
       if (view !== "tracker" || !this._chatId) return;
+      body.append(this.renderSectionHead(this._data));
+      if (this._collapsed) {
+        // A pending question still shows, so collapsing never hides a decision waiting on the author.
+        if (this._data?.modeRequest === "on") body.append(this.renderAsk());
+        return;
+      }
       if (this._status === "loading") {
         body.append(this.message("note", "Loading…"));
         return;
@@ -398,6 +427,36 @@
       body.append(this.renderFieldSetup(data));
       body.append(this.renderStorySettings(data));
       this.renderMessages();
+    }
+
+    /** Header like the built-in tracker sections: chevron, icon and title, and the whole row toggles collapse. */
+    renderSectionHead(data) {
+      const collapsed = this._collapsed;
+      return el(
+        "button",
+        {
+          type: "button",
+          class: "section-head",
+          "aria-expanded": String(!collapsed),
+          title: `${collapsed ? "Expand" : "Collapse"} Intimacy`,
+          on: {
+            click: () => {
+              this._collapsed = !collapsed;
+              try {
+                globalThis.localStorage?.setItem(COLLAPSE_KEY, this._collapsed ? "1" : "0");
+              } catch {
+                // Storage can be blocked; the section still toggles for this session.
+              }
+              this.render();
+              this.shadowRoot.querySelector(".section-head")?.focus();
+            },
+          },
+        },
+        el("span", { class: `chevron${collapsed ? " collapsed" : ""}`, html: ICONS.chevron }),
+        el("span", { class: "section-icon", html: ICONS.heart }),
+        el("span", { class: "section-title", text: "Intimacy" }),
+        data?.mode ? el("span", { class: "section-badge", text: "Scene" }) : null,
+      );
     }
 
     renderMessages() {

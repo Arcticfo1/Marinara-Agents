@@ -6,7 +6,7 @@ Keeps intimate scenes consistent in Roleplay chats between adult characters. It 
 
 1. Install **Modern Intimacy Tracker** from **Agents**, then restart Marinara.
 2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Intimacy Tracker**. Choose its connection. It runs in its own request rather than sharing one with other agents: leave **Batch with other agents** off.
-3. Open the tracker window. The **Modern Intimacy Tracker** section has a card for your persona and each character.
+3. Open the tracker window. The **Intimacy** section has a card for your persona and each character. Click its header to collapse or expand it. It stays as you left it on this browser, shows **Scene** while intimate mode is on, and still shows a pending "Start intimate mode?" question when collapsed.
 
 It needs no other tracker. It works best with these Modern packages:
 
