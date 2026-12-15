@@ -253,6 +253,7 @@
       padding-top: 0.375rem; border-top: 1px solid color-mix(in oklab, var(--border, #3f3f46) 50%, transparent); }
     .clothing-row .wide { grid-column: 1 / -1; }
     .clothing-row input:disabled { display: none; }
+    .contacts { margin: 0; padding-left: 1rem; display: grid; gap: 0.125rem; }
     .chip.plain { color: var(--muted-foreground, #a1a1aa); padding-right: 0.5rem; }
     .grid.contact, .grid.supply { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; padding: 0.25rem 0;
       border-top: 1px solid color-mix(in oklab, var(--border, #3f3f46) 50%, transparent); }
@@ -331,6 +332,7 @@
       this._intimateEdit = null;
       this._adding = new Set();
       this._clothingEdit = new Set();
+      this._positionEdit = false;
       this.onCapabilityProps = () => this.syncProps();
       this.onVisibility = () => this.schedulePoll();
     }
@@ -943,7 +945,32 @@
       const people = (data.people ?? []).filter((person) => person.present && person.profile.tracked);
       const save = () => void this.act({ type: "setPosition", position });
       const box = el("section", { class: "box", "aria-label": "Position" });
-      box.append(el("div", { class: "bar-row" }, el("span", { class: "label", text: "Position" }), el("span", { style: { flex: "1" } }), this.lockButton(data.positionLocked, "the position", () => void this.act({ type: "setPosition", locked: !data.positionLocked }))));
+      const editing = this._positionEdit;
+      const pencil = el("button", {
+        type: "button",
+        class: "icon-button",
+        html: ICONS.pencil,
+        "aria-pressed": String(editing),
+        "aria-label": editing ? "Done editing the position" : "Edit the position",
+        title: editing ? "Done" : "Edit position",
+        on: { click: () => { this._positionEdit = !editing; this.render(); } },
+      });
+      box.append(el("div", { class: "bar-row" }, el("span", { class: "label", text: "Position" }), el("span", { style: { flex: "1" } }), pencil, this.lockButton(data.positionLocked, "the position", () => void this.act({ type: "setPosition", locked: !data.positionLocked }))));
+      if (!editing) {
+        const nameOf = (key) => people.find((person) => person.key === key)?.name ?? (data.people ?? []).find((person) => person.key === key)?.name ?? "Someone";
+        const placed = Object.entries(position.placement).filter(([, text]) => text);
+        if (!position.label && !placed.length && !position.contacts.length) {
+          box.append(el("p", { class: "note", text: "No position yet. The tracker sets it during the scene, or click the pencil to set it." }));
+          return box;
+        }
+        if (position.label) box.append(el("strong", { class: "small", text: position.label }));
+        if (placed.length) box.append(el("div", { class: "grid pairs small" }, ...placed.flatMap(([key, text]) => [el("span", { class: "muted", text: nameOf(key) }), el("span", { text })])));
+        if (position.contacts.length) {
+          box.append(el("span", { class: "label", text: "Contact" }));
+          box.append(el("ul", { class: "contacts small" }, ...position.contacts.map((contact) => el("li", { text: `${nameOf(contact.a)}'s ${contact.partA} with ${nameOf(contact.b)}'s ${contact.partB}` }))));
+        }
+        return box;
+      }
       box.append(el("input", { type: "text", maxLength: 80, value: position.label, placeholder: "Short name, such as spooning on the sofa", "aria-label": "Position name", on: { input: (event) => { position.label = event.target.value; this.markDirty(); }, change: save } }));
       const placement = el("div", { class: "grid pairs" });
       for (const person of people) {

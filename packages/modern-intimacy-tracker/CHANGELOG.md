@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10 — 2026-12-15
+
+- The position shows as text: its name, where each person is, and the points of contact. Click the pencil to edit it, as with clothing, so a stray click can't change it.
+
 ## 0.1.9 — 2026-12-15
 
 - Add forms stay hidden until you click **Add supply**, **Add last intimate** or **Add item**, like **Add field**.

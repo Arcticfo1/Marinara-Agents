@@ -117,7 +117,7 @@ While intimate mode is on, the section shows the position:
 - where each person is;
 - the points of contact.
 
-The tracker checks the position first on every reply. Edit any part of it, or lock it.
+The tracker checks the position first on every reply. The box shows it as text; click the pencil to edit any part of it, or the lock to keep the tracker from changing it.
 
 Clothing is never copied. Each card lists the pieces of the outfit from Modern Persona Tracker or Character Tracker in one list: pieces that are on show plainly, and pieces that are off, open, pushed aside or half off show their state and where they ended up. The × on a changed piece puts it back on.
 
