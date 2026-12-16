@@ -79,23 +79,35 @@
   function clothingRows(person) {
     const dropped = new Set((person.dropped ?? []).map((item) => item.toLowerCase()));
     const garments = person.outfit ? outfitGarments(person.outfit.text).filter((garment) => !dropped.has(garment.name.toLowerCase())) : [];
-    const rows = garments.map((garment) => ({ name: garment.name, state: garment.removed ? "off" : "on", where: "", overlayItem: null, fromOutfit: true }));
+    // `base` is what the outfit itself says; a change is saved only where the list differs from it.
+    const rows = garments.map((garment) => {
+      const base = garment.removed ? "off" : "on";
+      return { name: garment.name, base, state: base, where: "", overlayItem: null, fromOutfit: true };
+    });
     const taken = new Set();
     for (const entry of person.overlay) {
       const index = matchGarment(entry, garments, taken);
       if (index >= 0) {
         taken.add(index);
         Object.assign(rows[index], { state: entry.state, where: entry.where, overlayItem: entry.item });
-      } else rows.push({ name: entry.item, state: entry.state, where: entry.where, overlayItem: entry.item, fromOutfit: false, added: entry.added === true });
+      } else rows.push({ name: entry.item, base: "on", state: entry.state, where: entry.where, overlayItem: entry.item, fromOutfit: false, added: entry.added === true });
     }
     return rows;
   }
 
-  /** The overlay a clothing list stands for: every piece that isn't simply on. */
+  /**
+   * The overlay a clothing list stands for: pieces the author added, in any state, and every piece that differs from
+   * what the outfit says, including one put back on that the outfit still lists as removed.
+   */
   const overlayFrom = (rows) =>
     rows
-      .filter((row) => row.state !== "on" && row.name.trim())
-      .map((row) => ({ item: (row.overlayItem ?? row.name).trim(), state: row.state, where: row.where.trim(), ...(row.added ? { added: true } : {}) }));
+      .filter((row) => row.name.trim() && (row.added || row.state !== (row.base ?? "on") || (row.state !== "on" && (row.where.trim() || row.overlayItem))))
+      .map((row) => ({
+        item: (row.overlayItem ?? row.name).trim(),
+        state: row.state,
+        where: row.state === "on" ? "" : row.where.trim(),
+        ...(row.added ? { added: true } : {}),
+      }));
 
   const PROFILE_INPUTS = [
     { key: "baseline", label: "Baseline", min: 0, max: 100, step: 1, help: "Where the bar rests. Higher means more often interested unprompted." },
@@ -850,7 +862,7 @@
               "span",
               { class: `chip${changed ? "" : " plain"}` },
               el("span", { text: changed ? `${row.name} · ${row.state}${row.where ? ` (${row.where})` : ""}` : row.name }),
-              changed && row.overlayItem
+              changed
                 ? el("button", {
                     type: "button",
                     class: "icon-button",
@@ -923,7 +935,7 @@
         const name = draft.item.trim();
         if (!name) return item.focus();
         const next = rows.filter((row) => row.fromOutfit || row.name.toLowerCase() !== name.toLowerCase());
-        next.push({ name, state: draft.state, where: draft.where.trim(), overlayItem: null, fromOutfit: false, added: true });
+        next.push({ name, base: "on", state: draft.state, where: draft.where.trim(), overlayItem: null, fromOutfit: false, added: true });
         this._drafts.overlay[person.key] = { item: "", state: "off", where: "" };
         this._adding.delete(addId);
         this.setPerson(person, { overlay: overlayFrom(next) });
@@ -932,7 +944,7 @@
         this.addToggle(addId, "Add item", el("div", { class: "box", "data-add": addId }, item, stateSelect, where, this.formButtons("Add", addItem, () => this.closeAdd(addId)))),
       );
       if (person.outfit) wrap.append(el("p", { class: "note", text: `Outfit from the ${person.outfit.source}: ${person.outfit.text}` }));
-      wrap.append(el("p", { class: "note", text: "The list comes from the outfit in the Persona or Character Tracker. Changes here sit on top of it; to change the outfit itself, edit it there. A piece you add stays until you remove it or set it back on. The crossed-out eye hides a piece the outfit names by mistake; it stays hidden until that tracker drops it." }));
+      wrap.append(el("p", { class: "note", text: "The list comes from the outfit in the Persona or Character Tracker. Changes here sit on top of it; to change the outfit itself, edit it there. A piece you add stays until you remove it, on or off. Setting a piece to on holds even if the outfit still lists it as removed. The crossed-out eye hides a piece the outfit names by mistake; it stays hidden until that tracker drops it." }));
       return wrap;
     }
 

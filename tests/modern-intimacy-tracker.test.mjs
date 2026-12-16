@@ -896,7 +896,7 @@ test("a clothing piece the author added stays through outfit changes and agent l
     ],
   );
   const dressed = applyAgentResult(start, { people: { p1: { clothing: [] } } }, { resolve });
-  assert.deepEqual(dressed.state.people[AVA].overlay, []);
+  assert.deepEqual(dressed.state.people[AVA].overlay, [{ item: "hair tie", state: "on", where: "", added: true }]);
 });
 
 test("repeated releases are counted, tire more on a curve and slow the next build-up, then wear off", () => {
@@ -975,4 +975,52 @@ test("a piece marked not worn is hidden from the agent's clothing, named in the 
     roster: [{ ...roster[0], outfit: "Grey skirt; black heels", outfitSource: "persona tracker" }, roster[1]],
   });
   assert.deepEqual(moved.state.people[AVA].dropped, []);
+});
+
+test("the author can add a piece that is on, and put a piece back on that the outfit still lists as removed", () => {
+  const start = stateWith(
+    { [AVA]: { bar: 60, stage: 2, outfitSeen: "Grey skirt; lace bralette (removed, on bed)", overlay: [] } },
+    { mode: true, participants: [AVA] },
+  );
+  const edited = applyChatAction(start, {
+    type: "setPerson",
+    key: AVA,
+    overlay: [
+      { item: "lace bralette", state: "on", where: "on bed" },
+      { item: "garter", state: "on", where: "", added: true },
+    ],
+  }).state;
+  assert.deepEqual(edited.people[AVA].overlay, [
+    { item: "lace bralette", state: "on", where: "" },
+    { item: "garter", state: "on", where: "", added: true },
+  ]);
+  assert.match(promptBlock(edited, {}), /Ava: lace bralette back on, wearing garter/);
+
+  const listed = applyAgentResult(
+    edited,
+    { people: { p1: { clothing: [{ item: "skirt", state: "half off", where: "" }] } } },
+    { resolve },
+  );
+  assert.deepEqual(
+    listed.state.people[AVA].overlay.map((entry) => [entry.item, entry.state]),
+    [
+      ["skirt", "half off"],
+      ["lace bralette", "on"],
+      ["garter", "on"],
+    ],
+  );
+  const offAgain = applyAgentResult(
+    edited,
+    { people: { p1: { clothing: [{ item: "lace bralette", state: "off", where: "floor" }] } } },
+    { resolve },
+  );
+  assert.equal(offAgain.state.people[AVA].overlay.find((entry) => entry.item === "lace bralette").state, "off");
+
+  const outside = { ...edited, mode: false };
+  const ignored = applyAgentResult(
+    outside,
+    { people: { p1: { clothing: [{ item: "skirt", state: "off", where: "" }] } } },
+    { resolve },
+  );
+  assert.deepEqual(ignored.state.people[AVA].overlay, edited.people[AVA].overlay);
 });

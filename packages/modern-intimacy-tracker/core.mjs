@@ -109,6 +109,8 @@ export const QUIET_COOL = 2;
 export const INTENSITY = Object.freeze({ light: 0.5, normal: 1, intense: 1.5 });
 export const EXERTION = Object.freeze({ low: 0.75, normal: 1, high: 1.25 });
 export const OVERLAY_STATES = Object.freeze(["off", "open", "pushed aside", "half off"]);
+/** States a clothing change can hold. "on" is the author's: a piece they added, or one put back on though the outfit says otherwise. */
+export const CLOTHING_STATES = Object.freeze(["on", ...OVERLAY_STATES]);
 export const AGENT_MODES = Object.freeze(["ask", "auto", "manual"]);
 export const FIELD_TYPES = Object.freeze(["text", "number", "bool"]);
 export const FIELD_SCOPES = Object.freeze(["scene", "person"]);
@@ -488,13 +490,13 @@ export function normalizeOverlay(input, { strict = false } = {}) {
   for (const raw of input) {
     if (!isRecord(raw)) continue;
     const item = clean(raw.item, LIMITS.item);
-    const state = OVERLAY_STATES.includes(raw.state) ? raw.state : null;
+    const state = CLOTHING_STATES.includes(raw.state) ? raw.state : null;
     if (!item || !state) {
-      if (strict) fail("Each clothing change needs an item and a state (off, open, pushed aside or half off).");
+      if (strict) fail("Each clothing change needs an item and a state (on, off, open, pushed aside or half off).");
       continue;
     }
     if (overlay.some((entry) => entry.item.toLowerCase() === item.toLowerCase())) continue;
-    overlay.push({ item, state, where: clean(raw.where, LIMITS.where), ...(raw.added === true ? { added: true } : {}) });
+    overlay.push({ item, state, where: state === "on" ? "" : clean(raw.where, LIMITS.where), ...(raw.added === true ? { added: true } : {}) });
     if (overlay.length >= LIMITS.overlay) break;
   }
   return overlay;
@@ -1108,7 +1110,7 @@ function turnOff(state, profiles) {
   state.position = null;
   state.participants = [];
   for (const [key, person] of Object.entries(state.people)) state.people[key] = settle(person, profileOf(profiles, key), false);
-  if (Object.values(state.people).some((person) => person.overlay.length > 0)) {
+  if (Object.values(state.people).some((person) => person.overlay.some((entry) => entry.state !== "on"))) {
     state.notes = [...state.notes, "Some clothes are still off or open after the scene. Clear them here once everyone is dressed, or check that the persona and character trackers show the new outfits."].slice(0, LIMITS.notes);
   }
   return intimate;
@@ -1285,20 +1287,25 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
     }
 
     if (Array.isArray(change.clothing) && !person.locks.overlay) {
+      const same = (left, right) => left.item.toLowerCase() === right.item.toLowerCase();
       const reported = normalizeOverlay(change.clothing)
+        .filter((entry) => entry.state !== "on")
         .map(({ added, ...entry }) => ({ ...entry, item: named(entry.item), where: named(entry.where) }))
         .filter((entry) => !isDroppedPiece(person.dropped, entry.item));
-      // Pieces the author added stay unless the agent reports everyone dressed again ([]), and keep their mark.
-      const added = person.overlay.filter((entry) => entry.added);
-      const isAdded = (entry) => added.some((other) => other.item.toLowerCase() === entry.item.toLowerCase());
-      const kept = reported.length ? added.filter((entry) => !reported.some((other) => other.item.toLowerCase() === entry.item.toLowerCase())) : [];
-      const overlay = [...reported.map((entry) => (isAdded(entry) ? { ...entry, added: true } : entry)), ...kept];
-      // Outside a scene the overlay can only be cleared (dressed again), never grown.
-      if (state.mode || overlay.length === 0) {
-        if (JSON.stringify(overlay) !== JSON.stringify(person.overlay)) {
-          person.overlay = overlay;
-          touched = true;
-        }
+      // The author's own entries: pieces they added, and pieces they put back on though the outfit says otherwise.
+      const authored = person.overlay.filter((entry) => entry.added || entry.state === "on");
+      const overlay = reported.length
+        ? [
+            ...reported.map((entry) => (authored.some((other) => other.added && same(other, entry)) ? { ...entry, added: true } : entry)),
+            ...authored.filter((entry) => !reported.some((other) => same(other, entry))),
+          ]
+        : // Everyone dressed again: added pieces are back on and stay listed, and back-on marks stay.
+          authored.map((entry) => (entry.added ? { ...entry, state: "on", where: "" } : entry));
+      // Outside a scene clothes can only go back on, never come off.
+      const grows = overlay.some((entry) => entry.state !== "on" && !person.overlay.some((other) => same(other, entry) && other.state === entry.state));
+      if ((state.mode || !grows) && JSON.stringify(overlay) !== JSON.stringify(person.overlay)) {
+        person.overlay = overlay;
+        touched = true;
       }
     }
 
@@ -1659,7 +1666,9 @@ export function promptBlock(state, { profiles = {}, fields = [], supplies = [], 
     .map((key) => [key, state.people[key]])
     .filter(([, person]) => person?.overlay.length || person?.dropped.length)
     .map(([, person]) => {
-      const parts = person.overlay.map((entry) => `${entry.item} ${entry.state}${entry.where ? ` (${entry.where})` : ""}`);
+      const parts = person.overlay.map((entry) =>
+        entry.state === "on" ? (entry.added ? `wearing ${entry.item}` : `${entry.item} back on`) : `${entry.item} ${entry.state}${entry.where ? ` (${entry.where})` : ""}`,
+      );
       if (person.dropped.length) parts.push(`not wearing ${person.dropped.join(", ")} at all`);
       return `${person.name}: ${parts.join(", ")}`;
     });

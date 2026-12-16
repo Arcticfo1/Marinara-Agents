@@ -614,6 +614,12 @@
     "modern-intimacy-tracker": {
       "versions": [
         {
+          "version": "0.1.13",
+          "date": "2026-12-16",
+          "notes": "- Fixed clothing set to **on** not sticking. An item added as on is now created and stays in the list. A piece the outfit lists as removed can be put back on, and that holds until the story takes it off again; the prompt says it's back on.\n- A piece you added stays listed when the tracker reports everyone dressed, now set back on.",
+          "highlight": false
+        },
+        {
           "version": "0.1.12",
           "date": "2026-12-16",
           "notes": "- A rerun button beside the section header runs only the intimacy tracker again on the latest message, without rerunning the other trackers. Corrections you made on that message still hold.\n- In clothing edit mode, the crossed-out eye marks an outfit piece as not worn, for an item the persona or character tracker listed by mistake. It's hidden from the list, the agent won't report it, and the prompt says the person isn't wearing it. The mark lasts until the outfit no longer names the piece; **Show** brings it back sooner.",

@@ -3170,7 +3170,7 @@
         },
         "id": "modern-intimacy-tracker",
         "name": "Modern Intimacy Tracker",
-        "version": "0.1.12",
+        "version": "0.1.13",
         "description": "Keeps intimate-scene continuity for your persona and the characters: position, clothing out of place, arousal and fatigue as stages, release and refractory, supplies and when they were last intimate. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3193,8 +3193,8 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "27bb23ffa65640e5440bc20da9104d94c03a80c1ff478b70d7105431b1e03edb",
-            "bytes": 9257
+            "sha256": "e686bc6f724db347a4eb92d08362d88793fa4347a3b336ed6b9037b4af6697b7",
+            "bytes": 9392
           },
           {
             "path": "server.mjs",
@@ -3203,13 +3203,13 @@
           },
           {
             "path": "core.mjs",
-            "sha256": "759475466e6ec66ced94a4fa9096b65ddb487d1e03be2629d07bf881b27b735a",
-            "bytes": 79597
+            "sha256": "7dfbcd5a9a4818a0eec66210f65fca6b3b362e11098057700c2c372e9a6bc5b7",
+            "bytes": 80351
           },
           {
             "path": "client.js",
-            "sha256": "78980a50a2a3bd519044f921615d8db37d29a332323723f25c0f5a3ec4ca5b1d",
-            "bytes": 80553
+            "sha256": "05a304c8f148b622dfa42466428ad311ffc5d4ab2dafb967a647e244029cc78c",
+            "bytes": 81076
           }
         ],
         "permissions": [
@@ -3224,9 +3224,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-intimacy-tracker-0.1.12.zip",
-        "sha256": "c945b66b684ea8e53e95b9b83000dc3d2c5a38d7f52972e1ba0d2fb3ae3f462b",
-        "bytes": 198917
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-intimacy-tracker-0.1.13.zip",
+        "sha256": "1b7e5c5c123b8f1a40f78a691cf7551e88d3631deea5fca2dc6aaea3bed21f38",
+        "bytes": 200329
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-intimacy-tracker/README.md"
     },

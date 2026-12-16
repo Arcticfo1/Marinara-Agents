@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.13 — 2026-12-16
+
+- Fixed clothing set to **on** not sticking. An item added as on is now created and stays in the list. A piece the outfit lists as removed can be put back on, and that holds until the story takes it off again; the prompt says it's back on.
+- A piece you added stays listed when the tracker reports everyone dressed, now set back on.
+
 ## 0.1.12 — 2026-12-16
 
 - A rerun button beside the section header runs only the intimacy tracker again on the latest message, without rerunning the other trackers. Corrections you made on that message still hold.
