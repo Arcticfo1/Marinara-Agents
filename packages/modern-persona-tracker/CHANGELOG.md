@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 — 2026-12-16
+
+- In outfit edit mode the pencil stays in place, and the button that turns the outfit off now sits left of it and asks first. Turning off a slot that has pieces asks first too.
+
 ## 0.2.1 — 2026-12-16
 
 - The outfit shows as a short list, one line per slot that has something in it. Select the pencil to edit it: adding, locking and removing pieces, turning slots off and saving pieces to the wardrobe now wait behind it, as in Modern Intimacy Tracker.

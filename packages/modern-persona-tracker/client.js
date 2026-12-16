@@ -720,11 +720,12 @@
         () => {
           this._outfitEdit = !editing;
           this.render();
-          this.shadowRoot.querySelector('[data-row="outfit"] .outfit-head .icon-button')?.focus();
+          this.shadowRoot.querySelector('[data-row="outfit"] .outfit-head .icon-button:last-child')?.focus();
         },
         editing,
       );
-      head.append(title, pencil);
+      head.append(title);
+      // The turn-off button sits left of the pencil, so the pencil never moves and a double click on it can't land here.
       if (editing) {
         head.append(
           this.iconButton(
@@ -732,6 +733,7 @@
             `Turn off ${row.label}`,
             "Turn the outfit off. The tracker stops filling it and the model stops seeing it. Turn it back on below.",
             () => {
+              if (!globalThis.confirm?.("Turn the outfit off? The tracker stops filling it and the model stops seeing it. Your slots are kept, and you can turn it back on below.")) return;
               row.off = true;
               this._outfitEdit = false;
               this._dirty = true;
@@ -741,6 +743,7 @@
           ),
         );
       }
+      head.append(pencil);
       wrap.append(head);
 
       if (row.previous) {
@@ -877,6 +880,7 @@
         `Turn off ${label}`,
         "Turn this slot off. The tracker stops filling it and the model stops seeing it.",
         () => {
+          if (slot.pieces.length && !globalThis.confirm?.(`Turn ${label} off? Its pieces are cleared.`)) return;
           slot.off = true;
           slot.locked = false;
           slot.pieces = [];
