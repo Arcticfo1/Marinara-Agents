@@ -426,6 +426,8 @@ function createRepository(runtime) {
         refractoryLeft: person?.refractoryLeft ?? 0,
         refractoryLabel: durationLabel(person?.refractoryLeft ?? 0),
         unfinished: person?.unfinished ?? false,
+        sceneReleases: person?.sceneReleases ?? 0,
+        strain: person?.strain ?? 0,
         lastChange: snap.stateAnchor === snap.anchor ? person?.lastChange ?? null : null,
         overlay: person?.overlay ?? [],
         outfit,

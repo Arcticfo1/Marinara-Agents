@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.11 — 2026-12-15
+
+- Repeated releases ramp up. The tracker counts releases per scene and keeps recent rounds, which wear off over story time. Each recent round makes the next release more tiring, on a compounding curve, and slows the build-up toward it. Three new profile settings tune it: **Fatigue ramp** (50%), **Slowdown per round** (25%) and **Round recovery** (2 hours). Sleep clears recent rounds.
+- The card shows "Released twice this scene" and "Recent rounds", and the model is told how many times each person released this scene.
+
 ## 0.1.10 — 2026-12-15
 
 - The position shows as text: its name, where each person is, and the points of contact. Click the pencil to edit it, as with clothing, so a stray click can't change it.

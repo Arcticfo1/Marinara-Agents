@@ -103,6 +103,9 @@
     { key: "releaseDrop", label: "Post-release drop (%)", min: 0, max: 100, step: 1, help: "Share of the bar lost at release." },
     { key: "fatiguePerRelease", label: "Fatigue per release", min: 0, max: 100, step: 1, help: "Fatigue a normal release adds." },
     { key: "fatigueRecovery", label: "Fatigue recovery", min: 0, max: 100, step: 1, help: "Fatigue lost per story hour." },
+    { key: "fatigueRamp", label: "Fatigue ramp (%)", min: 0, max: 200, step: 5, help: "How much more each release tires them for every recent one, compounding. 50: the 2nd tires 1.5×, the 3rd 2.25×." },
+    { key: "roundSlowdown", label: "Slowdown per round (%)", min: 0, max: 90, step: 5, help: "How much slower arousal builds for every recent release. 25: three-quarters speed after one, about half after two." },
+    { key: "roundRecoveryHours", label: "Round recovery (hours)", min: 0.1, max: 72, step: 0.25, help: "Story hours for one recent release to wear off. Sleep clears them all." },
   ];
   /** What the tracker reported for this person on the message on screen, for the author only. */
   const changeText = ({ word, points }) => {
@@ -717,6 +720,21 @@
           ),
         );
       }
+      if (person.sceneReleases > 0) {
+        const times = person.sceneReleases === 1 ? "once" : person.sceneReleases === 2 ? "twice" : `${person.sceneReleases}×`;
+        chips.append(el("span", { class: "chip plain", text: `Released ${times} this scene` }));
+      }
+      if (person.strain >= 0.1) {
+        const rounds = Math.round(person.strain * 10) / 10;
+        chips.append(
+          el(
+            "span",
+            { class: "chip", title: "Recent releases that haven't worn off yet. Each one makes the next release more tiring and slows the build-up toward it." },
+            el("span", { text: `Recent rounds: ${rounds}` }),
+            el("button", { type: "button", class: "icon-button", html: ICONS.remove, "aria-label": "Clear recent rounds", title: "Clear recent rounds", on: { click: () => this.setPerson(person, { strain: 0 }) } }),
+          ),
+        );
+      }
       chips.append(
         el("button", {
           type: "button",
@@ -916,7 +934,7 @@
       grid.append(
         el("label", { class: "small", htmlFor: `refractory-${person.key}`, text: "Refractory" }),
         el("div", { style: { display: "grid", gridTemplateColumns: "5.5rem 7rem", gap: "0.25rem", gridColumn: "1 / -1" } }, refractoryInput, unitSelect),
-        el("span", { class: "note help", text: "Story-time cooldown after release: release can't happen and arousal builds slowly." }),
+        el("span", { class: "note help", text: "Story-time cooldown after release: another isn't expected yet and arousal builds slowly. Near zero for someone who can go again at once." }),
       );
       const save = el("button", {
         type: "button",

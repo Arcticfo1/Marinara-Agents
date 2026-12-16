@@ -126,6 +126,10 @@ export const PROFILE_FIELDS = Object.freeze({
   refractoryMinutes: { min: 0, max: 1440, def: 20 },
   fatiguePerRelease: { min: 0, max: 100, def: 20 },
   fatigueRecovery: { min: 0, max: 100, def: 10 },
+  // Repeated releases: each recent one makes the next more tiring and slows the build-up toward it.
+  fatigueRamp: { min: 0, max: 200, def: 50 },
+  roundSlowdown: { min: 0, max: 90, def: 25 },
+  roundRecoveryHours: { min: 0.1, max: 72, def: 2 },
 });
 export const DEFAULT_PROFILE = Object.freeze({
   tracked: true,
@@ -375,6 +379,9 @@ function profileLabel(key) {
     refractoryMinutes: "Refractory",
     fatiguePerRelease: "Fatigue per release",
     fatigueRecovery: "Fatigue recovery",
+    fatigueRamp: "Fatigue ramp",
+    roundSlowdown: "Slowdown per round",
+    roundRecoveryHours: "Round recovery",
   }[key] ?? key;
 }
 
@@ -387,8 +394,12 @@ export function temperament(profile) {
   words.push(profile.responsiveness < 0.8 ? "slow to warm up" : profile.responsiveness > 1.25 ? "quick to warm up" : "warms up at an ordinary pace");
   words.push(profile.responsivenessHigh < 0.8 ? "slow to build once heated" : profile.responsivenessHigh > 1.25 ? "quick to build once heated" : "builds at an ordinary pace once heated");
   words.push(profile.refractoryMinutes < 2 ? "ready again almost at once after release" : profile.refractoryMinutes <= 30 ? "needs a short break after release" : "needs a long break after release");
+  if (profile.fatigueRamp >= 100 || profile.roundSlowdown >= 50) words.push("each further round takes a lot more out of them");
+  else if (profile.fatigueRamp <= 10 && profile.roundSlowdown <= 10) words.push("can go round after round without wearing down much");
   return words;
 }
+
+export const countWord = (count) => (count === 1 ? "once" : count === 2 ? "twice" : `${count} times`);
 
 // ── Stages ──
 
@@ -441,6 +452,8 @@ export function emptyPerson(name = "") {
     lastChange: null,
     unfinished: false,
     releasedThisScene: false,
+    sceneReleases: 0,
+    strain: 0,
     overlay: [],
     outfitSeen: "",
     outfitSource: "",
@@ -531,6 +544,8 @@ function normalizeStoredPerson(raw) {
       : null;
   person.unfinished = raw.unfinished === true;
   person.releasedThisScene = raw.releasedThisScene === true;
+  person.sceneReleases = Number.isInteger(raw.sceneReleases) ? clamp(raw.sceneReleases, 0, 99) : person.releasedThisScene ? 1 : 0;
+  person.strain = finite(raw.strain) ? clamp(raw.strain, 0, 20) : 0;
   person.overlay = normalizeOverlay(raw.overlay);
   person.outfitSeen = clean(raw.outfitSeen, 600);
   person.outfitSource = clean(raw.outfitSource, 40);
@@ -936,6 +951,8 @@ export function passTime(person, profile, minutes, modeOn) {
   const next = { ...person };
   next.refractoryLeft = Math.max(0, round(next.refractoryLeft - minutes));
   next.fatigue = Math.max(0, round(next.fatigue - profile.fatigueRecovery * hours));
+  // Each recent release wears off over the person's round recovery time.
+  next.strain = Math.max(0, Math.round((next.strain - hours / profile.roundRecoveryHours) * 100) / 100);
   if (!modeOn && next.bar !== null && !next.locks.bar) {
     const step = DRIFT_PER_HOUR * hours * (next.unfinished ? 0.5 : 1);
     if (next.bar > profile.baseline) next.bar = Math.max(profile.baseline, round(next.bar - step));
@@ -975,7 +992,18 @@ export function changePoints(word, profile, person, { modeOn = true } = {}) {
   let gain = points * responsivenessAt(profile, bar);
   if (person.refractoryLeft > 0) gain *= 0.25;
   if (person.fatigueStage >= SPENT_STAGE) gain *= 0.5;
+  gain *= roundFactor(profile, person);
   return round(gain);
+}
+
+/** How much slower arousal builds after recent releases: one step of the slowdown per recent release. */
+export function roundFactor(profile, person) {
+  return (1 - profile.roundSlowdown / 100) ** (person.strain ?? 0);
+}
+
+/** How much more a release tires someone who has had recent ones: the ramp compounds per recent release. */
+export function releaseFatigue(profile, person, intensity = 1, exertion = 1) {
+  return profile.fatiguePerRelease * intensity * exertion * (1 + profile.fatigueRamp / 100) ** (person.strain ?? 0);
 }
 
 function settle(person, profile, modeOn, { fresh = false } = {}) {
@@ -1019,7 +1047,10 @@ function turnOn(state) {
   state.modeRequest = null;
   state.askDeclined = false;
   state.participants = [];
-  for (const person of Object.values(state.people)) person.releasedThisScene = false;
+  for (const person of Object.values(state.people)) {
+    person.releasedThisScene = false;
+    person.sceneReleases = 0;
+  }
 }
 
 /**
@@ -1196,7 +1227,9 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
       person.refractoryLeft = profile.refractoryMinutes;
       person.unfinished = false;
       person.releasedThisScene = true;
-      person.fatigue += profile.fatiguePerRelease * intensity * exertion;
+      person.fatigue += releaseFatigue(profile, person, intensity, exertion);
+      person.sceneReleases = Math.min(99, (person.sceneReleases ?? 0) + 1);
+      person.strain = Math.min(20, (person.strain ?? 0) + 1);
       summary.releases += 1;
       addParticipant(state, key);
       const partners = state.participants.filter((other) => other !== key);
@@ -1210,6 +1243,7 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
 
     if (change.slept === true) {
       person.fatigue = 0;
+      person.strain = 0;
       touched = true;
     }
 
@@ -1318,6 +1352,15 @@ export function applyChatAction(input, action, { profiles = {}, fields = [] } = 
         person.refractoryLeft = finite(left) ? clamp(left, 0, MAX_ELAPSED) : 0;
       }
       if (action.unfinished !== undefined) person.unfinished = action.unfinished === true;
+      if (action.strain !== undefined) {
+        const strain = Number(action.strain);
+        person.strain = finite(strain) ? clamp(strain, 0, 20) : 0;
+      }
+      if (action.sceneReleases !== undefined) {
+        const count = Number(action.sceneReleases);
+        person.sceneReleases = Number.isInteger(count) ? clamp(count, 0, 99) : 0;
+        person.releasedThisScene = person.sceneReleases > 0;
+      }
       if (action.overlay !== undefined) person.overlay = normalizeOverlay(action.overlay, { strict: true });
       if (isRecord(action.locks)) {
         for (const lock of ["bar", "overlay", "custom"]) if (typeof action.locks[lock] === "boolean") person.locks[lock] = action.locks[lock];
@@ -1405,7 +1448,8 @@ export function agentContext(state, { roster = [], profiles = {}, fields = [], s
     const tags = [];
     if (person.refractoryLeft > 0) tags.push("afterglow: can't reach release yet");
     if (person.unfinished) tags.push("unfinished: was left on the edge");
-    if (person.releasedThisScene) tags.push("already released this scene");
+    if (person.sceneReleases > 0) tags.push(`released ${countWord(person.sceneReleases)} this scene`);
+    if (person.strain >= 0.5) tags.push("recent releases: tiring faster and slower to build each round");
     if (tags.length) view.tags = tags;
     if (state.mode) {
       view.canRelease = stage >= EDGE_STAGE && person.refractoryLeft <= 0;
@@ -1528,6 +1572,7 @@ export function promptBlock(state, { profiles = {}, fields = [], supplies = [], 
       if (shows) parts.push(`Shows it: ${shows.replace(/[.\s]+$/u, "")}.`);
     }
     if (full && person.fatigueStage > 0) parts.push(`${FATIGUE_STAGES[person.fatigueStage]}.`);
+    if (full && person.sceneReleases > 0) parts.push(`Released ${countWord(person.sceneReleases)} this scene${person.strain >= 1.5 ? "; each round takes more out of them" : ""}.`);
     let custom = 0;
     for (const field of personFields(full)) {
       const value = person.custom[field.id];

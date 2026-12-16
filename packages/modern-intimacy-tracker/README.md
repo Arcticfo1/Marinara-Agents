@@ -94,6 +94,9 @@ Open **Profile** on a card to set how that person responds. A profile is shared 
 | Refractory | Story-time cooldown after release, in seconds, minutes or hours. | 20 minutes |
 | Fatigue per release | The fatigue a normal release adds. | 20 |
 | Fatigue recovery | The fatigue lost per story hour. | 10 |
+| Fatigue ramp | How much more each release tires them for every recent one, compounding. At 50%, the second release tires 1.5×, the third 2.25×. | 50% |
+| Slowdown per round | How much slower arousal builds for every recent release. At 25%, three-quarters speed after one, about half after two. | 25% |
+| Round recovery | Story hours for one recent release to wear off. | 2 hours |
 | How they show it | How they act on their own arousal outside a scene: Bold (may make the first move), Hints (subtle, waits for the other), Hidden (acts normal, but responds at once if asked) or Flustered (tries to hide it). Add your own words below it, such as "gets clingy and talkative". | Not set |
 
 The thresholds must stay in order: baseline below the everyday ceiling, the ceiling at or below the release threshold, and the release threshold below the can't-hold point.
@@ -105,6 +108,8 @@ Turn off **Track this person** for anyone the tracker should leave alone. It nev
 Fatigue goes from 0 to 100. The model sees it as Fresh, Tired, Spent or Exhausted.
 
 - A release adds the person's fatigue per release, scaled by how intense it was and how demanding the position was.
+- **Repeated releases ramp up.** Each release counts as a recent round until it wears off over the person's round recovery time. Every recent round makes the next release more tiring, by the fatigue ramp, compounding, and makes arousal build more slowly, by the slowdown per round. This covers someone who can go again at once (set their refractory near zero) and a couple going for another round after a short break. Sleep clears recent rounds.
+- The card shows how many times someone released this scene and their recent rounds. Clear recent rounds with the × on their chip. The model is told how many times each person released this scene, and that each round takes more out of them once they've had a couple.
 - From Spent on, arousal builds at half speed.
 - Fatigue wears off with story time, and sleep resets it.
 - The tracker reads your persona's Condition and Sleep & food rows from Modern Persona Tracker, so it knows when your persona was already worn out. It never writes to them.

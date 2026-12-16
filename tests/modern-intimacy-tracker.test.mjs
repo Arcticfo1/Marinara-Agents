@@ -25,6 +25,9 @@ import {
   personaRows,
   promptBlock,
   reconcileOverlay,
+  releaseFatigue,
+  roundFactor,
+  passTime,
   replayEdits,
   responsivenessAt,
   resolveChatState,
@@ -893,4 +896,41 @@ test("a clothing piece the author added stays through outfit changes and agent l
   );
   const dressed = applyAgentResult(start, { people: { p1: { clothing: [] } } }, { resolve });
   assert.deepEqual(dressed.state.people[AVA].overlay, []);
+});
+
+test("repeated releases are counted, tire more on a curve and slow the next build-up, then wear off", () => {
+  const profiles = { [KEN]: { ...DEFAULT_PROFILE, refractoryMinutes: 0 } };
+  const start = stateWith({ [KEN]: { bar: 100, stage: 4 } }, { mode: true, participants: [KEN] });
+  const first = applyAgentResult(start, { people: { p2: { release: "normal" } } }, { resolve, profiles });
+  const once = first.state.people[KEN];
+  assert.equal(once.fatigue, 20);
+  assert.equal(once.sceneReleases, 1);
+  assert.equal(once.strain, 1);
+  const hot = { ...first.state, people: { ...first.state.people, [KEN]: { ...once, bar: 100, stage: 4 } } };
+  const twice = applyAgentResult(hot, { people: { p2: { release: "normal" } } }, { resolve, profiles }).state.people[
+    KEN
+  ];
+  assert.equal(twice.fatigue, 50);
+  assert.equal(twice.sceneReleases, 2);
+  assert.equal(twice.strain, 2);
+  assert.match(
+    promptBlock({ ...hot, people: { ...hot.people, [KEN]: twice } }, { profiles }),
+    /Released twice this scene; each round takes more out of them\./,
+  );
+
+  const profile = { ...DEFAULT_PROFILE };
+  assert.equal(roundFactor(profile, { strain: 0 }), 1);
+  assert.equal(roundFactor(profile, { strain: 1 }), 0.75);
+  assert.equal(releaseFatigue(profile, { strain: 2 }), 45);
+  const fresh = changePoints("strong", profile, { bar: 20, stage: 1, refractoryLeft: 0, fatigueStage: 0, strain: 0 });
+  const tired = changePoints("strong", profile, { bar: 20, stage: 1, refractoryLeft: 0, fatigueStage: 0, strain: 1 });
+  assert.equal(tired, Math.round(fresh * 0.75 * 10) / 10);
+
+  assert.equal(passTime({ ...twice, locks: { bar: true } }, profile, 120, true).strain, 1);
+  const slept = applyAgentResult(
+    { ...hot, people: { ...hot.people, [KEN]: twice } },
+    { people: { p2: { slept: true } } },
+    { resolve, profiles },
+  );
+  assert.equal(slept.state.people[KEN].strain, 0);
 });
