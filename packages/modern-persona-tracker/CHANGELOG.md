@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-12-16
+
+- The outfit shows as a short list, one line per slot that has something in it. Select the pencil to edit it: adding, locking and removing pieces, turning slots off and saving pieces to the wardrobe now wait behind it, as in Modern Intimacy Tracker.
+
 ## 0.2.0 — 2026-12-16
 
 - The outfit is now split into slots: Outerwear, Top, Bottom, Underwear, Legwear, Footwear and Accessories. Each piece is on, open, pushed aside, half off or off, as in Modern Intimacy Tracker, and a piece that's off keeps where it was left. Lock or turn off each slot on its own.

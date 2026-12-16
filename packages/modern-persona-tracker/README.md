@@ -30,7 +30,7 @@ The outfit has seven slots: **Outerwear**, **Top**, **Bottom**, **Underwear**, *
 
 - Each piece has a state: **on**, **open**, **pushed aside**, **half off** or **off**. These are the same words Modern Intimacy Tracker uses.
 - A piece that's **off** stays in its slot with where it was left, such as "on the hall peg", until it's worn again.
-- Use **+** to add a piece, the lock to stop the tracker from changing a slot, and **×** to turn a slot off. A slot that's off is never filled or sent. Turn it back on from **Slots off** under the slots.
+- The outfit shows as a short list, one line per slot that has something in it. Select the pencil to edit it. In edit mode, use **+** to add a piece, the lock to stop the tracker from changing a slot, and **×** to turn a slot off. A slot that's off is never filled or sent. Turn it back on from **Slots off** under the slots.
 - The model gets the outfit as one line, for example: `Outfit: White shirt (open); Black jeans; Silver watch. Off: Navy coat (on the hall peg)`.
 - The chat decides the outfit. Until the chat shows what your persona is wearing, the tracker uses the default outfit from your wardrobe, or else the outfit described in your persona card (Appearance or Description). It doesn't invent clothes.
 - An outfit saved by version 0.1 shows above the slots until the tracker sorts it into them on its next turn. You can fill the slots yourself or select **Dismiss** instead.
@@ -40,7 +40,7 @@ The outfit has seven slots: **Outerwear**, **Top**, **Bottom**, **Underwear**, *
 Each persona has one wardrobe, shared by every chat with that persona. Open **Wardrobe** at the bottom of the section.
 
 - To save what your persona wears now, type a name such as Work or Gym and select **Save current outfit**. Pieces that are off aren't saved.
-- To save a single piece, select the bookmark next to it. Saved pieces are listed by slot; select one to put it on.
+- To save a single piece, select the pencil on the outfit, then the bookmark next to the piece. Saved pieces are listed by slot; select one to put it on.
 - **Wear** puts a saved outfit on. It replaces what's worn in each slot. Pieces left somewhere stay where they are. Accessories the outfit doesn't include, such as a watch, stay on. Locked and turned-off slots don't change.
 - The **star** makes an outfit the default, worn when a chat starts and the story hasn't shown any clothes.
 - The refresh button replaces a saved outfit with what your persona wears now. The **×** button deletes it from every chat.

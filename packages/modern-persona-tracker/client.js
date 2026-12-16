@@ -33,6 +33,7 @@
     star: icon('<path d="M12 2 15.1 8.3 22 9.3l-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>'),
     refresh: icon('<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/>'),
     rerun: icon('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
+    pencil: icon('<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'),
     chevron: icon('<path d="m6 9 6 6 6-6"/>'),
     hanger: icon('<path d="M12 4.5a2 2 0 1 1 2 2c-.9 0-2 .55-2 1.6"/><path d="M12 8.1 3.4 14.3c-1 .7-.5 2.2.7 2.2h15.8c1.2 0 1.7-1.5.7-2.2L12 8.1Z"/><path d="M7.5 19.5h9"/>'),
   };
@@ -160,7 +161,15 @@
     @media (prefers-reduced-motion: reduce) { .section-head .chevron { transition: none; } .section-bar .rerun.spinning svg { animation: none; } }
     .outfit { display: grid; gap: 0.25rem; border-radius: var(--radius-sm, 0.5rem); padding: 0.375rem 0.5rem;
       background: color-mix(in oklab, var(--muted, #27272a) 22%, transparent); }
-    .outfit-head { display: flex; align-items: center; justify-content: space-between; gap: 0.375rem; }
+    .outfit-head { display: flex; align-items: center; gap: 0.125rem; }
+    .outfit-head .label { flex: 1; }
+    .worn { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.125rem 0.5rem; align-items: baseline;
+      font-size: calc(0.8125rem * var(--tracker-panel-font-scale, 1)); line-height: 1.4; }
+    .worn .slot-name { display: inline-flex; align-items: center; gap: 0.25rem; }
+    .worn .slot-name svg { width: 10px; height: 10px; color: var(--primary, #a78bfa); }
+    .worn .pieces { min-width: 0; overflow-wrap: anywhere; }
+    .worn .piece-off { color: var(--muted-foreground, #a1a1aa); }
+    .worn .piece-state { color: var(--muted-foreground, #a1a1aa); }
     .slot { display: grid; gap: 0.125rem; padding: 0.25rem 0 0.25rem 0.375rem;
       border-left: 2px solid color-mix(in oklab, var(--border, #3f3f46) 70%, transparent); }
     .slot.locked { border-left-color: color-mix(in oklab, var(--primary, #a78bfa) 60%, transparent); }
@@ -217,6 +226,7 @@
       this._wardrobeOpen = false;
       this._queued = [];
       this._rerunning = false;
+      this._outfitEdit = false;
       this._collapsed = (() => {
         try {
           return globalThis.localStorage?.getItem(COLLAPSE_KEY) === "1";
@@ -702,35 +712,56 @@
       const title = document.createElement("span");
       title.className = "label";
       title.textContent = row.label;
-      head.append(
-        title,
-        this.iconButton(
-          ICONS.remove,
-          `Turn off ${row.label}`,
-          "Turn the outfit off. The tracker stops filling it and the model stops seeing it. Turn it back on below.",
-          () => {
-            row.off = true;
-            this._dirty = true;
-            this.render();
-            void this.save();
-          },
-        ),
+      const editing = this._outfitEdit;
+      const pencil = this.iconButton(
+        ICONS.pencil,
+        editing ? "Done editing the outfit" : "Edit the outfit",
+        editing ? "Done" : "Edit the outfit",
+        () => {
+          this._outfitEdit = !editing;
+          this.render();
+          this.shadowRoot.querySelector('[data-row="outfit"] .outfit-head .icon-button')?.focus();
+        },
+        editing,
       );
+      head.append(title, pencil);
+      if (editing) {
+        head.append(
+          this.iconButton(
+            ICONS.remove,
+            `Turn off ${row.label}`,
+            "Turn the outfit off. The tracker stops filling it and the model stops seeing it. Turn it back on below.",
+            () => {
+              row.off = true;
+              this._outfitEdit = false;
+              this._dirty = true;
+              this.render();
+              void this.save();
+            },
+          ),
+        );
+      }
       wrap.append(head);
 
       if (row.previous) {
         const previous = document.createElement("p");
         previous.className = "previous";
         previous.textContent = `Saved before slots existed: ${row.previous}. The tracker sorts it into slots on its next turn, or fill them in yourself. `;
-        previous.append(
-          this.textButton("Dismiss", "Forget this text and keep only the slots", () => {
-            row.previous = "";
-            this._dirty = true;
-            this.render();
-            void this.save();
-          }),
-        );
+        if (editing) {
+          previous.append(
+            this.textButton("Dismiss", "Forget this text and keep only the slots", () => {
+              row.previous = "";
+              this._dirty = true;
+              this.render();
+              void this.save();
+            }),
+          );
+        }
         wrap.append(previous);
+      }
+      if (!editing) {
+        wrap.append(this.renderWorn(row));
+        return wrap;
       }
 
       const offSlots = [];
@@ -768,6 +799,48 @@
         wrap.append(tray);
       }
       return wrap;
+    }
+
+    /** The outfit at a glance: one line per slot with something in it. Editing controls wait behind the pencil. */
+    renderWorn(row) {
+      const list = document.createElement("div");
+      list.className = "worn";
+      for (const [id, label] of SLOTS) {
+        const slot = row.slots?.[id];
+        if (!slot || slot.off || slot.pieces.length === 0) continue;
+        const name = document.createElement("span");
+        name.className = "slot-name";
+        name.textContent = label;
+        if (slot.locked) {
+          const lock = document.createElement("span");
+          lock.innerHTML = ICONS.locked;
+          lock.title = "Locked: the tracker won't change this slot";
+          lock.setAttribute("role", "img");
+          lock.setAttribute("aria-label", "locked");
+          name.append(lock);
+        }
+        const pieces = document.createElement("span");
+        pieces.className = "pieces";
+        slot.pieces.forEach((piece, index) => {
+          if (index) pieces.append(", ");
+          const text = document.createElement("span");
+          text.textContent = piece.item;
+          if (piece.state !== "on") {
+            text.className = piece.state === "off" ? "piece-off" : "";
+            const detail = document.createElement("span");
+            detail.className = "piece-state";
+            detail.textContent = ` · ${piece.state}${piece.where ? ` (${piece.where})` : ""}`;
+            text.append(detail);
+          }
+          pieces.append(text);
+        });
+        list.append(name, pieces);
+      }
+      if (!list.childElementCount) {
+        if (row.previous) return document.createElement("span");
+        return this.note("Not established. The tracker fills it once the story shows clothes, or select the pencil.");
+      }
+      return list;
     }
 
     renderSlot(row, id, label, slot) {
