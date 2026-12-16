@@ -4,12 +4,17 @@ import {
   PersonaStateError,
   STATE_DOCUMENT_KIND,
   STATE_SCHEMA_VERSION,
+  WARDROBE_DOCUMENT_KIND,
   agentContext,
   applyAgentUpdates,
   currentAnchor,
+  emptyWardrobe,
+  findOutfit,
   normalizeRows,
+  normalizeWardrobe,
   promptBlock,
   resolveRows,
+  wearOutfit,
   withAgentRows,
   writeRows,
 } from "./core.mjs";
@@ -73,6 +78,7 @@ function assertActivationContext(context) {
 }
 
 const documentId = (chatId) => `${PACKAGE_ID}:chat:${chatId}`;
+const wardrobeDocumentId = (personaId) => `${PACKAGE_ID}:wardrobe:${personaId}`;
 
 function requireChatId(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(value)) {
@@ -104,31 +110,24 @@ function createRepository(runtime) {
   const { persistence, resources } = runtime;
   const { documents } = persistence;
 
-  async function readDocument(chatId) {
-    const document = await documents.getById(PACKAGE_ID, documentId(chatId));
-    if (!document) return { data: { schemaVersion: STATE_SCHEMA_VERSION, states: {} }, revision: null };
-    if (document.kind !== STATE_DOCUMENT_KIND) {
+  async function readKind(id, kind, empty) {
+    const document = await documents.getById(PACKAGE_ID, id);
+    if (!document) return { data: empty, revision: null };
+    if (document.kind !== kind) {
       throw new PersonaStateError("Stored persona state has the wrong kind.", {
         code: "corrupt_persona_state",
         statusCode: 500,
       });
     }
-    return { data: document.data ?? { states: {} }, revision: document.revision };
+    return { data: document.data ?? empty, revision: document.revision };
   }
 
-  async function saveDocument(chatId, data, revision) {
+  async function saveKind({ id, kind, name, description }, data, revision) {
     const timestamp = new Date().toISOString();
-    const write = {
-      id: documentId(chatId),
-      packageId: PACKAGE_ID,
-      name: chatId,
-      description: "Modern Persona Tracker rows for one chat",
-      data,
-      updatedAt: timestamp,
-    };
+    const write = { id, packageId: PACKAGE_ID, name, description, data, updatedAt: timestamp };
     const saved =
       revision === null
-        ? await documents.create({ ...write, kind: STATE_DOCUMENT_KIND, createdAt: timestamp })
+        ? await documents.create({ ...write, kind, createdAt: timestamp })
         : await documents.update({ ...write, expectedRevision: revision });
     if (!saved) {
       throw new PersonaStateError("The persona rows changed at the same time. Try again.", {
@@ -136,6 +135,29 @@ function createRepository(runtime) {
         statusCode: 409,
       });
     }
+  }
+
+  const readDocument = (chatId) =>
+    readKind(documentId(chatId), STATE_DOCUMENT_KIND, { schemaVersion: STATE_SCHEMA_VERSION, states: {} });
+  const saveDocument = (chatId, data, revision) =>
+    saveKind(
+      { id: documentId(chatId), kind: STATE_DOCUMENT_KIND, name: chatId, description: "Modern Persona Tracker rows for one chat" },
+      data,
+      revision,
+    );
+
+  /** The persona's wardrobe. A stored one that no longer validates is shown empty rather than breaking the panel. */
+  async function readWardrobe(personaId) {
+    if (typeof personaId !== "string" || !personaId) return { wardrobe: null, revision: null };
+    const stored = await readKind(wardrobeDocumentId(personaId), WARDROBE_DOCUMENT_KIND, emptyWardrobe());
+    let wardrobe;
+    try {
+      wardrobe = normalizeWardrobe(stored.data);
+    } catch (error) {
+      runtime.logger?.warn?.(error, "Modern Persona Tracker wardrobe for %s is invalid", personaId);
+      wardrobe = emptyWardrobe();
+    }
+    return { wardrobe, revision: stored.revision };
   }
 
   async function personaInfo(personaId) {
@@ -161,13 +183,57 @@ function createRepository(runtime) {
 
   async function panel(chatId) {
     const { chat, resolved, anchor } = await snapshot(chatId);
+    const [{ name, avatar }, { wardrobe }] = await Promise.all([personaInfo(chat.personaId), readWardrobe(chat.personaId)]);
     return {
       chatId,
       anchor,
       rows: withAgentRows(resolved.rows),
       inherited: resolved.anchor !== null && resolved.anchor !== anchor,
-      ...(await personaInfo(chat.personaId).then(({ name, avatar }) => ({ persona: name, avatar }))),
+      persona: name,
+      avatar,
+      // null when the chat has no persona: there is nobody to keep a wardrobe for.
+      wardrobe,
     };
+  }
+
+  /** Replace the wardrobe of the chat's persona. It is shared by every chat with that persona. */
+  async function replaceWardrobe(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const wardrobe = normalizeWardrobe(input?.wardrobe);
+    const chat = await persistence.getChat(validChatId);
+    if (!chat) throw new PersonaStateError("Chat not found.", { code: "chat_not_found", statusCode: 404 });
+    const personaId = chat.personaId;
+    if (typeof personaId !== "string" || !personaId) {
+      throw new PersonaStateError("This chat has no persona, so there is no wardrobe to save.", { code: "no_persona" });
+    }
+    const { revision } = await readWardrobe(personaId);
+    await saveKind(
+      {
+        id: wardrobeDocumentId(personaId),
+        kind: WARDROBE_DOCUMENT_KIND,
+        name: personaId,
+        description: "Modern Persona Tracker wardrobe for one persona",
+      },
+      wardrobe,
+      revision,
+    );
+    return panel(validChatId);
+  }
+
+  /** Put a saved outfit on, on the current reply. */
+  async function wear(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    return persistence.withChatLock(validChatId, async () => {
+      const { chat, messages, stored, resolved, anchor } = await snapshot(validChatId);
+      const { wardrobe } = await readWardrobe(chat.personaId);
+      const outfit = findOutfit(wardrobe, typeof input?.outfitId === "string" ? input.outfitId : "");
+      if (!outfit) throw new PersonaStateError("That saved outfit no longer exists.", { code: "outfit_not_found", statusCode: 404 });
+      const rows = withAgentRows(resolved.rows).map((row) =>
+        row.id === "outfit" && !row.off ? { ...row, slots: wearOutfit(row.slots, outfit) } : row,
+      );
+      await saveDocument(validChatId, writeRows(stored.data, anchor, rows, messages), stored.revision);
+      return panel(validChatId);
+    });
   }
 
   /** Replace the rows the panel shows, on the current reply. */
@@ -184,8 +250,9 @@ function createRepository(runtime) {
   /** Apply an agent result on top of the rows the reply inherited. */
   async function applyAgentResult(chatId, updates) {
     return persistence.withChatLock(chatId, async () => {
-      const { messages, stored, resolved, anchor } = await snapshot(chatId);
-      const applied = applyAgentUpdates(resolved.rows, updates);
+      const { chat, messages, stored, resolved, anchor } = await snapshot(chatId);
+      const { wardrobe } = await readWardrobe(chat.personaId);
+      const applied = applyAgentUpdates(resolved.rows, updates, wardrobe);
       if (applied.changed > 0 || resolved.anchor !== anchor) {
         // Saving on the new reply even without changes pins this swipe to the rows it was written with.
         await saveDocument(chatId, writeRows(stored.data, anchor, applied.rows, messages), stored.revision);
@@ -194,7 +261,7 @@ function createRepository(runtime) {
     });
   }
 
-  return { snapshot, panel, replaceRows, applyAgentResult, personaName };
+  return { snapshot, panel, replaceRows, replaceWardrobe, wear, readWardrobe, applyAgentResult, personaName };
 }
 
 function consumedResult(result, diagnostics) {
@@ -221,8 +288,11 @@ function createAgentRuntime(repository, runtime) {
     async prepareContext({ agent, context }) {
       if (agent?.type !== PACKAGE_ID || context?.chatMode !== "roleplay") return null;
       const { chat, resolved } = await repository.snapshot(context.chatId);
-      const name = context.persona?.name || (await repository.personaName(chat.personaId));
-      return agentContext(resolved.rows, name);
+      const [name, { wardrobe }] = await Promise.all([
+        context.persona?.name || repository.personaName(chat.personaId),
+        repository.readWardrobe(chat.personaId),
+      ]);
+      return agentContext(resolved.rows, name, wardrobe);
     },
 
     async finalizeResult({ agent, context, result }) {
@@ -277,6 +347,20 @@ export async function activate(context) {
               return reply.send(await repository.replaceRows(request?.params?.chatId, request?.body));
             } catch (error) {
               return sendFailure(context, reply, "row update", error);
+            }
+          });
+          routes.put("/chats/:chatId/wardrobe", async (request, reply) => {
+            try {
+              return reply.send(await repository.replaceWardrobe(request?.params?.chatId, request?.body));
+            } catch (error) {
+              return sendFailure(context, reply, "wardrobe update", error);
+            }
+          });
+          routes.post("/chats/:chatId/wear", async (request, reply) => {
+            try {
+              return reply.send(await repository.wear(request?.params?.chatId, request?.body));
+            } catch (error) {
+              return sendFailure(context, reply, "outfit change", error);
             }
           });
         },

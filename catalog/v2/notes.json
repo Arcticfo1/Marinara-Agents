@@ -702,6 +702,12 @@
     "modern-persona-tracker": {
       "versions": [
         {
+          "version": "0.2.0",
+          "date": "2026-12-16",
+          "notes": "- The outfit is now split into slots: Outerwear, Top, Bottom, Underwear, Legwear, Footwear and Accessories. Each piece is on, open, pushed aside, half off or off, as in Modern Intimacy Tracker, and a piece that's off keeps where it was left. Lock or turn off each slot on its own.\n- New wardrobe for each persona, shared by its chats. Save outfits and single pieces, then put them on with **Wear**. The tracker puts a saved outfit on when the story says so. A starred outfit is worn when a chat starts with no clothes shown.\n- Speaking is gone: it added cost for little use.\n- The section has a header like the built-in ones: select it to collapse the section (it stays collapsed on this browser), or use the rerun button beside it to run only the persona tracker again on the latest message.\n- An outfit from 0.1 shows above the slots until the tracker sorts it into them.\n- Fixed: an edit in the tracker window could be lost after a background refresh or while another edit was saving.",
+          "highlight": true
+        },
+        {
           "version": "0.1.4",
           "date": "2026-12-14",
           "notes": "- The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.",

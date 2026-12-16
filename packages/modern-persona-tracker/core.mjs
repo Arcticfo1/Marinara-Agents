@@ -1,12 +1,13 @@
 // Pure state logic for Modern Persona Tracker. No Engine imports, so it can be tested with plain Node.
 //
-// One document per chat holds a row set per reply: the key is "<messageId>:<swipeIndex>" of an assistant
+// One document per chat holds a row set per reply (and one wardrobe document per persona, shared across chats): the key is "<messageId>:<swipeIndex>" of an assistant
 // message, or "base" before the first reply. The current rows are the newest reply on the visible path
 // that has a saved set, so a new swipe starts from the reply before it, as the Engine's own trackers do.
 
 export const PACKAGE_ID = "modern-persona-tracker";
 export const STATE_DOCUMENT_KIND = "modern-persona-tracker-state";
-export const STATE_SCHEMA_VERSION = 1;
+export const WARDROBE_DOCUMENT_KIND = "modern-persona-tracker-wardrobe";
+export const STATE_SCHEMA_VERSION = 2;
 export const BASE_ANCHOR = "base";
 
 // The persona fields from the original brief. Location stays with World State; work and plans belong in an agenda.
@@ -16,10 +17,25 @@ export const AGENT_ROWS = Object.freeze([
   Object.freeze({ id: "rest", label: "Sleep & food" }),
   Object.freeze({ id: "activity", label: "Doing right now" }),
   Object.freeze({ id: "carrying", label: "Carrying" }),
-  Object.freeze({ id: "language", label: "Speaking" }),
   Object.freeze({ id: "messages", label: "Unanswered messages" }),
 ]);
 const AGENT_ROW_IDS = new Set(AGENT_ROWS.map((row) => row.id));
+// Rows earlier versions wrote. Stored ones are dropped on read instead of failing validation.
+const RETIRED_ROW_IDS = new Set(["language"]);
+
+// The outfit row holds clothing slots. Each piece uses Modern Intimacy Tracker's clothing shape (item, state, where),
+// so both trackers describe clothes the same way. The row's `value` is the composed text, which other packages read.
+export const SLOTS = Object.freeze([
+  Object.freeze({ id: "outerwear", label: "Outerwear" }),
+  Object.freeze({ id: "top", label: "Top" }),
+  Object.freeze({ id: "bottom", label: "Bottom" }),
+  Object.freeze({ id: "underwear", label: "Underwear" }),
+  Object.freeze({ id: "legwear", label: "Legwear" }),
+  Object.freeze({ id: "footwear", label: "Footwear" }),
+  Object.freeze({ id: "accessories", label: "Accessories" }),
+]);
+const SLOT_IDS = new Set(SLOTS.map((slot) => slot.id));
+export const PIECE_STATES = Object.freeze(["on", "off", "open", "pushed aside", "half off"]);
 const AGENT_LABELS = new Map(AGENT_ROWS.map((row) => [row.id, row.label]));
 
 export const LIMITS = Object.freeze({
@@ -27,6 +43,12 @@ export const LIMITS = Object.freeze({
   label: 60,
   value: 600,
   anchors: 400,
+  pieces: 6,
+  item: 80,
+  where: 60,
+  outfits: 24,
+  savedPieces: 60,
+  outfitName: 40,
 });
 const USER_ROW_ID = /^u-[a-z0-9]{4,24}$/u;
 const NOT_ESTABLISHED = /^not established\.?$/iu;
@@ -77,7 +99,102 @@ export function resolveRows(document, messages) {
   return { anchor: null, rows: [] };
 }
 
-/** Repair a row list to the stored shape. Agent rows keep their fixed label; unknown rows are dropped. */
+// ── Clothing pieces and slots ──
+
+/**
+ * One piece from the agent, the panel or storage. Accepts the object shape or the compact text the agent reads and
+ * writes: "White shirt", "White shirt [open]", "Navy coat [off: on the hall peg]". Returns null for nothing usable.
+ */
+export function parsePiece(raw) {
+  let item = "";
+  let state = "on";
+  let where = "";
+  if (typeof raw === "string") {
+    const text = clean(raw);
+    const match = /^(.*?)\s*\[([a-z ]+?)(?::\s*(.*))?\]$/iu.exec(text);
+    if (match && PIECE_STATES.includes(match[2].toLowerCase())) {
+      item = clean(match[1]);
+      state = match[2].toLowerCase();
+      where = clean(match[3]);
+    } else item = text;
+  } else if (isRecord(raw)) {
+    item = clean(raw.item);
+    const wanted = clean(raw.state).toLowerCase();
+    if (wanted) state = PIECE_STATES.includes(wanted) ? wanted : "on";
+    where = clean(raw.where);
+  }
+  if (!item || NOT_ESTABLISHED.test(item)) return null;
+  return {
+    item: item.slice(0, LIMITS.item),
+    state,
+    where: state === "on" ? "" : where.slice(0, LIMITS.where),
+  };
+}
+
+/** The compact text of a piece, as the agent reads it. */
+export function pieceText(piece) {
+  if (piece.state === "on") return piece.item;
+  return `${piece.item} [${piece.state}${piece.where ? `: ${piece.where}` : ""}]`;
+}
+
+function parsePieces(raw) {
+  const list = Array.isArray(raw) ? raw : typeof raw === "string" && !NOT_ESTABLISHED.test(clean(raw)) && clean(raw) ? [raw] : [];
+  return list.map(parsePiece).filter(Boolean).slice(0, LIMITS.pieces);
+}
+
+function emptySlots() {
+  return Object.fromEntries(SLOTS.map(({ id }) => [id, { pieces: [], locked: false, off: false }]));
+}
+
+function normalizeSlots(raw) {
+  const slots = emptySlots();
+  if (!isRecord(raw)) return slots;
+  for (const { id } of SLOTS) {
+    const slot = raw[id];
+    if (!isRecord(slot)) continue;
+    const off = slot.off === true;
+    slots[id] = { pieces: off ? [] : parsePieces(slot.pieces), locked: !off && slot.locked === true, off };
+  }
+  return slots;
+}
+
+const hasPieces = (slots) => SLOTS.some(({ id }) => slots[id].pieces.length > 0);
+
+/**
+ * The outfit as one line: worn pieces, then taken-off ones with where they were left. Before the agent has split an
+ * outfit from an older version into slots, that older text stands in.
+ */
+export function composeOutfit(slots, previous = "") {
+  const worn = [];
+  const removed = [];
+  for (const { id } of SLOTS) {
+    const slot = slots[id];
+    if (slot.off) continue;
+    for (const piece of slot.pieces) {
+      if (piece.state === "off") removed.push(piece.where ? `${piece.item} (${piece.where})` : piece.item);
+      else worn.push(piece.state === "on" ? piece.item : `${piece.item} (${piece.state})`);
+    }
+  }
+  if (worn.length === 0 && removed.length === 0) return previous;
+  const text = [worn.join("; "), removed.length ? `Off: ${removed.join("; ")}` : ""].filter(Boolean).join(". ");
+  return text.slice(0, LIMITS.value);
+}
+
+function outfitRow(slots, previous, off) {
+  const prior = off || hasPieces(slots) ? "" : clean(previous).slice(0, LIMITS.value);
+  return {
+    id: "outfit",
+    label: AGENT_LABELS.get("outfit"),
+    value: off ? "" : composeOutfit(slots, prior),
+    owner: "agent",
+    locked: false,
+    off,
+    slots: off ? emptySlots() : slots,
+    previous: prior,
+  };
+}
+
+/** Repair a row list to the stored shape. Agent rows keep their fixed label; retired rows are dropped. */
 export function normalizeRows(input) {
   if (!Array.isArray(input)) fail("Rows must be a list.");
   const rows = [];
@@ -85,10 +202,21 @@ export function normalizeRows(input) {
   for (const raw of input) {
     if (!isRecord(raw)) fail("Each row must be an object.");
     const id = typeof raw.id === "string" ? raw.id : "";
+    if (RETIRED_ROW_IDS.has(id)) continue;
     const agentRow = AGENT_ROW_IDS.has(id);
     if (!agentRow && !USER_ROW_ID.test(id)) fail(`Row id ${JSON.stringify(id)} is not valid.`);
     if (seen.has(id)) fail(`Row ${id} appears twice.`);
     seen.add(id);
+    if (id === "outfit") {
+      // A row from 0.1.x has only text: it waits as `previous` until the agent or the author fills the slots.
+      const slotted = isRecord(raw.slots);
+      const previous = slotted ? raw.previous : raw.value;
+      if (typeof previous === "string" && previous.trim().length > LIMITS.value) {
+        fail(`The value of Outfit is longer than ${LIMITS.value} characters.`);
+      }
+      rows.push(outfitRow(normalizeSlots(raw.slots), previous, raw.off === true));
+      continue;
+    }
     const label = agentRow ? AGENT_LABELS.get(id) : clean(raw.label);
     if (!label) fail("A row needs a name.");
     if (label.length > LIMITS.label) fail(`Row name "${label.slice(0, 20)}…" is longer than ${LIMITS.label} characters.`);
@@ -103,17 +231,37 @@ export function normalizeRows(input) {
 }
 
 /**
- * Apply an agent result to the current rows. Only the tracker's own keys are accepted; locked and turned-off rows are
- * skipped.
+ * Put on a saved outfit: in every open slot the outfit's pieces replace what is worn. Pieces taken off and left
+ * somewhere stay, since changing clothes doesn't move a coat off its peg. Accessories the outfit doesn't name are
+ * kept, so a watch or glasses carry over. Locked and turned-off slots stay as they are. Returns the new slots.
+ */
+export function wearOutfit(slots, outfit) {
+  const next = structuredClone(slots);
+  for (const { id } of SLOTS) {
+    const slot = next[id];
+    if (slot.locked || slot.off) continue;
+    const pieces = (outfit?.slots?.[id] ?? []).map((piece) => ({ ...piece, state: "on", where: "" }));
+    if (id === "accessories" && pieces.length === 0) continue;
+    const leftBehind = slot.pieces.filter((piece) => piece.state === "off" && piece.where);
+    slot.pieces = [...pieces, ...leftBehind].slice(0, LIMITS.pieces);
+  }
+  return next;
+}
+
+const sameSlots = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+/**
+ * Apply an agent result to the current rows. Only the tracker's own keys are accepted; locked and turned-off rows and
+ * slots are skipped. "wear" names a wardrobe outfit and is applied before "outfit" changes.
  * Returns the new rows and a count of what changed, without mutating the input.
  */
-export function applyAgentUpdates(rows, updates) {
+export function applyAgentUpdates(rows, updates, wardrobe = null) {
   if (!isRecord(updates)) fail("The tracker result must be a JSON object.", { code: "invalid_agent_result", statusCode: 502 });
   const next = rows.map((row) => ({ ...row }));
   let changed = 0;
   let skippedLocked = 0;
   for (const [key, raw] of Object.entries(updates)) {
-    if (!AGENT_ROW_IDS.has(key)) continue; // A model's extra key is ignored, never stored.
+    if (!AGENT_ROW_IDS.has(key) || key === "outfit") continue; // A model's extra key is ignored, never stored.
     if (typeof raw !== "string") continue;
     let value = raw.trim().slice(0, LIMITS.value);
     if (NOT_ESTABLISHED.test(value)) value = ""; // Stored empty; the panel shows "Not established" as a hint.
@@ -133,23 +281,122 @@ export function applyAgentUpdates(rows, updates) {
     }
     changed += 1;
   }
+
+  const outfitIndex = next.findIndex((row) => row.id === "outfit");
+  const current = outfitIndex === -1 ? outfitRow(emptySlots(), "", false) : next[outfitIndex];
+  if (!current.off) {
+    let slots = structuredClone(current.slots);
+    const outfit = typeof updates.wear === "string" ? findOutfit(wardrobe, updates.wear) : null;
+    if (outfit) slots = wearOutfit(slots, outfit);
+    if (isRecord(updates.outfit)) {
+      for (const [slotId, raw] of Object.entries(updates.outfit)) {
+        if (!SLOT_IDS.has(slotId) || slots[slotId].off) continue;
+        if (slots[slotId].locked) {
+          skippedLocked += 1;
+          continue;
+        }
+        slots[slotId].pieces = parsePieces(raw);
+      }
+    }
+    const fits = outfitIndex !== -1 || (hasPieces(slots) && next.length < LIMITS.rows);
+    if (fits && !sameSlots(slots, current.slots)) {
+      const row = outfitRow(slots, current.previous, false);
+      if (outfitIndex === -1) next.push(row);
+      else next[outfitIndex] = row;
+      changed += 1;
+    }
+  }
   // Keep agent rows in their canonical order ahead of the author's rows, as the panel shows them.
   next.sort((left, right) => rowOrder(left) - rowOrder(right));
   return { rows: next, changed, skippedLocked };
 }
 
-/** The rows as the panel shows them: all four tracker rows, empty where nothing is known, then the author's. */
+/** The rows as the panel shows them: every tracker row, empty where nothing is known, then the author's. */
 export function withAgentRows(rows) {
   const present = new Set(rows.map((row) => row.id));
-  const missing = AGENT_ROWS.filter(({ id }) => !present.has(id)).map(({ id, label }) => ({
-    id,
-    label,
-    value: "",
-    owner: "agent",
-    locked: false,
-    off: false,
-  }));
+  const missing = AGENT_ROWS.filter(({ id }) => !present.has(id)).map(({ id, label }) =>
+    id === "outfit"
+      ? outfitRow(emptySlots(), "", false)
+      : { id, label, value: "", owner: "agent", locked: false, off: false },
+  );
   return [...rows, ...missing].sort((left, right) => rowOrder(left) - rowOrder(right));
+}
+
+// ── Wardrobe: saved outfits and pieces, one set per persona, shared by every chat. Only the author changes it. ──
+
+export function emptyWardrobe() {
+  return { schemaVersion: 1, outfits: [], pieces: [] };
+}
+
+const WARDROBE_ID = /^w-[a-z0-9]{4,24}$/u;
+
+export function normalizeWardrobe(input) {
+  if (input === undefined || input === null) return emptyWardrobe();
+  if (!isRecord(input)) fail("The wardrobe must be an object.");
+  const outfits = [];
+  const ids = new Set();
+  const names = new Set();
+  const checkId = (id) => {
+    if (typeof id !== "string" || !WARDROBE_ID.test(id)) fail(`Wardrobe id ${JSON.stringify(id)} is not valid.`);
+    if (ids.has(id)) fail(`Wardrobe id ${id} appears twice.`);
+    ids.add(id);
+  };
+  let hasDefault = false;
+  for (const raw of Array.isArray(input.outfits) ? input.outfits : []) {
+    if (!isRecord(raw)) fail("Each saved outfit must be an object.");
+    checkId(raw.id);
+    const name = clean(raw.name);
+    if (!name) fail("A saved outfit needs a name.");
+    if (name.length > LIMITS.outfitName) fail(`Outfit name "${name.slice(0, 20)}…" is longer than ${LIMITS.outfitName} characters.`);
+    if (names.has(name.toLowerCase())) fail(`Two saved outfits are called "${name}".`);
+    names.add(name.toLowerCase());
+    const slots = {};
+    for (const { id } of SLOTS) {
+      const pieces = parsePieces(raw.slots?.[id]).map((piece) => ({ ...piece, state: "on", where: "" }));
+      if (pieces.length) slots[id] = pieces;
+    }
+    const isDefault = raw.isDefault === true && !hasDefault;
+    hasDefault ||= isDefault;
+    outfits.push({ id: raw.id, name, slots, isDefault });
+  }
+  if (outfits.length > LIMITS.outfits) fail(`A wardrobe can keep at most ${LIMITS.outfits} outfits.`);
+  const pieces = [];
+  for (const raw of Array.isArray(input.pieces) ? input.pieces : []) {
+    if (!isRecord(raw)) fail("Each saved piece must be an object.");
+    checkId(raw.id);
+    if (!SLOT_IDS.has(raw.slot)) fail(`Slot ${JSON.stringify(raw.slot)} is not valid.`);
+    const piece = parsePiece(raw.item);
+    if (!piece) fail("A saved piece needs a name.");
+    pieces.push({ id: raw.id, slot: raw.slot, item: piece.item });
+  }
+  if (pieces.length > LIMITS.savedPieces) fail(`A wardrobe can keep at most ${LIMITS.savedPieces} pieces.`);
+  return { schemaVersion: 1, outfits, pieces };
+}
+
+/** A saved outfit by id or by name (the agent uses names; case and spacing are ignored). */
+export function findOutfit(wardrobe, key) {
+  const wanted = clean(key).toLowerCase();
+  if (!wanted) return null;
+  return wardrobe?.outfits?.find((outfit) => outfit.id === key || outfit.name.toLowerCase() === wanted) ?? null;
+}
+
+/** The wardrobe as the agent reads it, or null when there is nothing saved. */
+export function wardrobeContext(wardrobe) {
+  if (!wardrobe || (wardrobe.outfits.length === 0 && wardrobe.pieces.length === 0)) return null;
+  const outfits = {};
+  for (const outfit of wardrobe.outfits) {
+    outfits[outfit.name] = SLOTS.filter(({ id }) => outfit.slots[id]?.length)
+      .map(({ id }) => `${id}: ${outfit.slots[id].map((piece) => piece.item).join(", ")}`)
+      .join("; ");
+  }
+  const pieces = {};
+  for (const piece of wardrobe.pieces) (pieces[piece.slot] ??= []).push(piece.item);
+  const context = {};
+  if (wardrobe.outfits.length) context.outfits = outfits;
+  const fallback = wardrobe.outfits.find((outfit) => outfit.isDefault);
+  if (fallback) context.default = fallback.name;
+  if (wardrobe.pieces.length) context.pieces = pieces;
+  return context;
 }
 
 function rowOrder(row) {
@@ -176,25 +423,42 @@ export function writeRows(document, anchor, rows, messages, now = new Date().toI
 }
 
 /**
- * The compact context the agent reads: its own rows, which of them are locked, and the author's rows. A row the
- * author turned off is left out entirely, and the prompt tells the agent to write only keys present in "rows".
+ * The compact context the agent reads: its own rows, which rows and clothing slots are locked, the author's rows and
+ * the wardrobe. A row or slot the author turned off is left out entirely, and the prompt tells the agent to write
+ * only keys present in "rows" and "rows.outfit".
  */
-export function agentContext(rows, personaName) {
+export function agentContext(rows, personaName, wardrobe = null) {
   const own = {};
   const locked = [];
   const authorRows = [];
-  const off = new Set(rows.filter((row) => row.off).map((row) => row.id));
-  for (const row of rows) {
+  let previousOutfit = "";
+  for (const row of withAgentRows(rows)) {
     if (row.off) continue;
-    if (row.owner === "agent") {
+    if (row.id === "outfit") {
+      own.outfit = {};
+      for (const { id } of SLOTS) {
+        const slot = row.slots[id];
+        if (slot.off) continue;
+        own.outfit[id] = slot.pieces.map(pieceText);
+        if (slot.locked) locked.push(id);
+      }
+      previousOutfit = row.previous;
+    } else if (row.owner === "agent") {
       own[row.id] = row.value || "Not established";
       if (row.locked) locked.push(row.id);
     } else if (row.value) {
       authorRows.push({ label: row.label, value: row.value });
     }
   }
-  for (const { id } of AGENT_ROWS) if (!(id in own) && !off.has(id)) own[id] = "Not established";
-  return { persona: personaName || null, rows: own, locked, authorRows };
+  const closet = wardrobeContext(wardrobe);
+  return {
+    persona: personaName || null,
+    rows: own,
+    locked,
+    authorRows,
+    ...(previousOutfit ? { previousOutfit } : {}),
+    ...(closet ? { wardrobe: closet } : {}),
+  };
 }
 
 /** The block the main model reads each turn, or null when there is nothing worth sending. */

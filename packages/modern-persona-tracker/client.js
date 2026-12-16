@@ -6,7 +6,20 @@
   const TAG_NAME = "marinara-capability-modern-persona-tracker";
   const API_ROOT = "/api/modern-persona-tracker/v1/chats";
   const POLL_MS = 4000;
-  const LIMITS = { rows: 24, label: 60, value: 600 };
+  const PACKAGE_ID = "modern-persona-tracker";
+  const COLLAPSE_KEY = "modern-persona-tracker:collapsed";
+  const LIMITS = { rows: 24, label: 60, value: 600, pieces: 6, item: 80, where: 60, outfits: 24, savedPieces: 60, outfitName: 40 };
+  const SLOTS = [
+    ["outerwear", "Outerwear"],
+    ["top", "Top"],
+    ["bottom", "Bottom"],
+    ["underwear", "Underwear"],
+    ["legwear", "Legwear"],
+    ["footwear", "Footwear"],
+    ["accessories", "Accessories"],
+  ];
+  const SLOT_LABELS = new Map(SLOTS);
+  const PIECE_STATES = ["on", "open", "pushed aside", "half off", "off"];
   const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
   const icon = (paths) =>
     `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
@@ -16,6 +29,11 @@
     remove: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
     add: icon('<path d="M5 12h14"/><path d="M12 5v14"/>'),
     person: icon('<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/>'),
+    save: icon('<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>'),
+    star: icon('<path d="M12 2 15.1 8.3 22 9.3l-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>'),
+    refresh: icon('<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/>'),
+    rerun: icon('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
+    chevron: icon('<path d="m6 9 6 6 6-6"/>'),
     hanger: icon('<path d="M12 4.5a2 2 0 1 1 2 2c-.9 0-2 .55-2 1.6"/><path d="M12 8.1 3.4 14.3c-1 .7-.5 2.2.7 2.2h15.8c1.2 0 1.7-1.5.7-2.2L12 8.1Z"/><path d="M7.5 19.5h9"/>'),
   };
   const SECTION_TITLE = "Modern Persona Tracker";
@@ -74,6 +92,7 @@
   }
 
   const newRowId = () => `u-${Math.random().toString(36).slice(2, 10)}`;
+  const newWardrobeId = () => `w-${Math.random().toString(36).slice(2, 10)}`;
 
   const STYLE = `
     :host { display: block; min-width: 0; }
@@ -101,6 +120,7 @@
     .icon-button { width: 1.75rem; height: 1.75rem; }
     .icon-button:hover, .add:hover { color: var(--foreground, #f4f4f5); background: color-mix(in oklab, var(--accent, #27272a) 35%, transparent); }
     .icon-button[aria-pressed="true"] { color: var(--primary, #a78bfa); }
+    .star[aria-pressed="true"] svg { fill: currentColor; }
     button:focus-visible, textarea:focus-visible, .label-input:focus-visible { outline: 2px solid var(--primary, #a78bfa); outline-offset: 1px; }
     button:disabled { opacity: 0.45; cursor: default; }
     .add { justify-self: start; padding: 0.3rem 0.5rem; font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); font-weight: 600; }
@@ -122,6 +142,62 @@
     .note { color: var(--muted-foreground, #a1a1aa); }
     .error { color: var(--destructive, #f87171); }
     @media (pointer: coarse) { .icon-button { width: 2.25rem; height: 2.25rem; } }
+    .section-bar { display: flex; align-items: center; gap: 0.25rem; }
+    .section-bar .rerun svg { width: 13px; height: 13px; }
+    .section-bar .rerun.spinning svg { animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .section-head { display: flex; align-items: center; gap: 0.25rem; flex: 1; min-width: 0; min-height: 1.75rem; margin: 0; padding: 0 0.125rem;
+      border: 0; border-radius: var(--radius-sm, 0.25rem); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; user-select: none; }
+    .section-head:hover { background: color-mix(in oklab, var(--accent, #3f3f46) 18%, transparent); }
+    .section-head .chevron, .section-head .section-icon { display: inline-flex; flex: none; color: var(--tracker-profile-icon, var(--muted-foreground, #a1a1aa)); }
+    .section-head .chevron { opacity: 0.6; transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1); }
+    .section-head .chevron svg { width: 11px; height: 11px; }
+    .section-head .chevron.collapsed { transform: rotate(-90deg); }
+    .section-head .section-icon { opacity: 0.75; }
+    .section-head .section-icon svg { width: 13px; height: 13px; }
+    .section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.08em; font-size: calc(0.625rem * var(--tracker-panel-font-scale, 1)); color: color-mix(in oklab, var(--foreground, #f4f4f5) 62%, transparent); }
+    @media (prefers-reduced-motion: reduce) { .section-head .chevron { transition: none; } .section-bar .rerun.spinning svg { animation: none; } }
+    .outfit { display: grid; gap: 0.25rem; border-radius: var(--radius-sm, 0.5rem); padding: 0.375rem 0.5rem;
+      background: color-mix(in oklab, var(--muted, #27272a) 22%, transparent); }
+    .outfit-head { display: flex; align-items: center; justify-content: space-between; gap: 0.375rem; }
+    .slot { display: grid; gap: 0.125rem; padding: 0.25rem 0 0.25rem 0.375rem;
+      border-left: 2px solid color-mix(in oklab, var(--border, #3f3f46) 70%, transparent); }
+    .slot.locked { border-left-color: color-mix(in oklab, var(--primary, #a78bfa) 60%, transparent); }
+    .slot-head { display: flex; align-items: center; gap: 0.125rem; min-width: 0; }
+    .slot-name { flex: 1; min-width: 0; color: var(--muted-foreground, #a1a1aa); font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); font-weight: 600; }
+    .piece { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 0.125rem 0.25rem; align-items: center; }
+    .piece input, .piece select, .wardrobe input { min-width: 0; margin: 0; padding: 0.125rem 0.25rem; border: 1px solid transparent;
+      border-radius: var(--radius-sm, 0.375rem); background: transparent; color: var(--foreground, #f4f4f5); font: inherit;
+      font-size: calc(0.8125rem * var(--tracker-panel-font-scale, 1)); line-height: 1.4; }
+    .piece select { color: var(--muted-foreground, #a1a1aa); font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); }
+    .piece select option { background: var(--card, #27272a); color: var(--foreground, #f4f4f5); }
+    .piece .where { grid-column: 1 / -1; padding-left: 1rem; color: var(--muted-foreground, #a1a1aa); }
+    .piece.state-off .item { color: var(--muted-foreground, #a1a1aa); text-decoration: line-through; }
+    .piece input:hover, .piece select:hover, .wardrobe input:hover { border-color: color-mix(in oklab, var(--border, #3f3f46) 60%, transparent); }
+    .piece input:focus, .piece select:focus, .wardrobe input:focus { outline: none; border-color: var(--primary, #a78bfa);
+      background: color-mix(in oklab, var(--background, #09090b) 40%, transparent); }
+    .empty-slot { margin-left: 0.5rem; color: color-mix(in oklab, var(--muted-foreground, #a1a1aa) 70%, transparent); font-weight: 400; }
+    .previous { margin: 0; padding: 0.25rem 0.375rem; border-radius: var(--radius-sm, 0.375rem);
+      background: color-mix(in oklab, var(--muted, #27272a) 35%, transparent); font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); line-height: 1.4; }
+    .small { padding: 0.2rem 0.4rem; font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); font-weight: 600; }
+    .small:hover { color: var(--foreground, #f4f4f5); background: color-mix(in oklab, var(--accent, #27272a) 35%, transparent); }
+    .wardrobe { border-radius: var(--radius-sm, 0.5rem); padding: 0.375rem 0.5rem;
+      background: color-mix(in oklab, var(--muted, #27272a) 22%, transparent); }
+    .wardrobe summary { cursor: pointer; color: var(--muted-foreground, #a1a1aa); font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1));
+      font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+    .wardrobe summary:focus-visible { outline: 2px solid var(--primary, #a78bfa); outline-offset: 1px; }
+    .wardrobe-body { display: grid; gap: 0.375rem; padding-top: 0.375rem; }
+    .saved-outfit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; gap: 0.125rem; align-items: center; }
+    .saved-outfit .summary { grid-column: 1 / -1; padding: 0 0.25rem; color: var(--muted-foreground, #a1a1aa);
+      font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); line-height: 1.35; }
+    .save-outfit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem; align-items: center; }
+    .group-title { color: var(--muted-foreground, #a1a1aa); font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); font-weight: 600; }
+    .saved-pieces { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
+    .saved-piece { display: inline-flex; align-items: center; border: 1px solid color-mix(in oklab, var(--border, #3f3f46) 90%, transparent); border-radius: 9999px; }
+    .saved-piece .chip { border: 0; }
+    .saved-piece .icon-button { width: 1.5rem; height: 1.5rem; }
+    @media (pointer: coarse) { .saved-piece .icon-button { width: 2.25rem; height: 2.25rem; } }
   `;
 
   class ModernPersonaTrackerElement extends HTMLElement {
@@ -137,6 +213,17 @@
       this._rows = [];
       this._persona = null;
       this._avatar = null;
+      this._wardrobe = null;
+      this._wardrobeOpen = false;
+      this._queued = [];
+      this._rerunning = false;
+      this._collapsed = (() => {
+        try {
+          return globalThis.localStorage?.getItem(COLLAPSE_KEY) === "1";
+        } catch {
+          return false;
+        }
+      })();
       this._status = "idle"; // idle | loading | ready | error
       this._error = "";
       this._saving = false;
@@ -203,7 +290,7 @@
 
     editing() {
       const active = this.shadowRoot.activeElement;
-      return Boolean(active && (active.tagName === "TEXTAREA" || active.tagName === "INPUT"));
+      return Boolean(active && ["TEXTAREA", "INPUT", "SELECT"].includes(active.tagName));
     }
 
     async load({ quiet = false } = {}) {
@@ -221,15 +308,19 @@
         const next = Array.isArray(body?.rows) ? body.rows : [];
         const persona = typeof body?.persona === "string" ? body.persona : null;
         const avatar = body?.avatar && typeof body.avatar.url === "string" ? body.avatar : null;
+        const wardrobe = body?.wardrobe && typeof body.wardrobe === "object" ? body.wardrobe : null;
         const changed =
-          JSON.stringify([next, persona, avatar]) !== JSON.stringify([this._rows, this._persona, this._avatar]) ||
-          this._status !== "ready";
+          JSON.stringify([next, persona, avatar, wardrobe]) !==
+            JSON.stringify([this._rows, this._persona, this._avatar, this._wardrobe]) || this._status !== "ready";
+        this._error = "";
+        // Keep the same objects when nothing changed: the controls on screen edit them in place.
+        if (!changed) return;
         this._rows = next;
         this._persona = persona;
         this._avatar = avatar;
+        this._wardrobe = wardrobe;
         this._status = "ready";
-        this._error = "";
-        if (changed) this.render();
+        this.render();
       } catch (error) {
         if (token !== this._token) return;
         if (!quiet || this._status !== "ready") {
@@ -242,29 +333,61 @@
       }
     }
 
-    async save() {
+    save() {
+      return this.send("rows", "PUT", () => ({
+        rows: this._rows.map(({ id, label, value, locked, off, slots, previous }) =>
+          id === "outfit" ? { id, off: off === true, slots, previous } : { id, label, value, locked, off: off === true },
+        ),
+      }), "Could not save the persona rows");
+    }
+
+    saveWardrobe() {
+      return this.send("wardrobe", "PUT", () => ({ wardrobe: this._wardrobe }), "Could not save the wardrobe");
+    }
+
+    wear(outfitId) {
+      return this.send("wear", "POST", () => ({ outfitId }), "Could not put the outfit on");
+    }
+
+    /**
+     * Every write returns the whole panel state, so rows and wardrobe stay in step. A write asked for while another
+     * is in flight waits for it; the payload is built when it is sent, so it carries every edit made meanwhile.
+     */
+    async send(path, method, buildPayload, failure) {
       const chatId = this._chatId;
-      if (!chatId || this._saving) return;
+      if (!chatId) return;
+      if (this._saving) {
+        this._queued = this._queued.filter((entry) => entry.path !== path);
+        this._queued.push({ path, method, buildPayload, failure });
+        return;
+      }
+      const payload = buildPayload();
       this._saving = true;
       this._token += 1; // Drop any poll already in flight.
       this.renderMessages();
       try {
-        const rows = this._rows.map(({ id, label, value, locked, off }) => ({ id, label, value, locked, off: off === true }));
-        const response = await apiFetch(`${API_ROOT}/${encodeURIComponent(chatId)}/rows`, {
-          method: "PUT",
-          body: { rows },
-        });
-        if (!response.ok) throw new Error(await readError(response, "Could not save the persona rows"));
+        const response = await apiFetch(`${API_ROOT}/${encodeURIComponent(chatId)}/${path}`, { method, body: payload });
+        if (!response.ok) throw new Error(await readError(response, failure));
         const body = await response.json();
         if (chatId !== this._chatId) return;
-        this._rows = Array.isArray(body?.rows) ? body.rows : this._rows;
-        this._dirty = false;
         this._error = "";
+        // While a field has focus, its controls still edit the objects on screen, so keep them; the field's own
+        // change event saves again, and that reply replaces them.
+        if (!this._queued.length) {
+          if (!this.editing()) {
+            this._rows = Array.isArray(body?.rows) ? body.rows : this._rows;
+            if (body && "wardrobe" in body) this._wardrobe = body.wardrobe;
+          }
+          // The poll still waits while a field has focus, so it can't overwrite typing.
+          this._dirty = false;
+        }
       } catch (error) {
         this._error = error instanceof Error ? error.message : String(error);
       } finally {
         this._saving = false;
-        if (!this.editing()) this.render();
+        const next = this._queued.shift();
+        if (next) void this.send(next.path, next.method, next.buildPayload, next.failure);
+        else if (!this.editing()) this.render();
         else this.renderMessages();
         this.schedulePoll();
       }
@@ -292,6 +415,12 @@
       root.append(style, body);
 
       if (view !== "tracker" || !this._chatId) return;
+      body.append(this.renderSectionHead());
+      if (this._collapsed) {
+        if (this._rerunning) body.append(this.note("Rerunning the persona tracker…"));
+        else if (this._error) body.append(this.message("error", this._error));
+        return;
+      }
       if (this._status === "loading") {
         body.append(this.note("Loading…"));
         return;
@@ -305,7 +434,7 @@
       if (this._rows.length === 0) {
         body.append(this.note("Nothing tracked yet. Rows appear once the story establishes them, or add your own."));
       }
-      for (const row of this._rows) if (!row.off) body.append(this.renderRow(row));
+      for (const row of this._rows) if (!row.off) body.append(row.id === "outfit" ? this.renderOutfit(row) : this.renderRow(row));
 
       const add = document.createElement("button");
       add.type = "button";
@@ -351,6 +480,7 @@
         }
         body.append(tray);
       }
+      if (this._wardrobe) body.append(this.renderWardrobe());
       const messages = document.createElement("div");
       messages.className = "messages";
       body.append(messages);
@@ -362,6 +492,7 @@
       if (!slot) return;
       slot.innerHTML = "";
       if (this._error) slot.append(this.message("error", this._error));
+      else if (this._rerunning) slot.append(this.note("Rerunning the persona tracker…"));
       else if (this._saving) slot.append(this.note("Saving…"));
     }
 
@@ -461,6 +592,532 @@
 
       wrap.append(value, lock, remove);
       return wrap;
+    }
+
+    /** Header like the built-in tracker sections: the chevron, icon and title toggle collapse; the rerun sits beside it. */
+    renderSectionHead() {
+      const collapsed = this._collapsed;
+      const head = document.createElement("button");
+      head.type = "button";
+      head.className = "section-head";
+      head.setAttribute("aria-expanded", String(!collapsed));
+      head.title = `${collapsed ? "Expand" : "Collapse"} Persona`;
+      head.innerHTML = `<span class="chevron${collapsed ? " collapsed" : ""}">${ICONS.chevron}</span><span class="section-icon">${ICONS.hanger}</span><span class="section-title">Persona</span>`;
+      head.addEventListener("click", () => {
+        this._collapsed = !collapsed;
+        try {
+          globalThis.localStorage?.setItem(COLLAPSE_KEY, this._collapsed ? "1" : "0");
+        } catch {
+          // Storage can be blocked; the section still toggles for this session.
+        }
+        this.render();
+        this.shadowRoot.querySelector(".section-head")?.focus();
+      });
+      const rerun = this.iconButton(
+        ICONS.rerun,
+        this._rerunning ? "Rerunning the persona tracker" : "Rerun the persona tracker",
+        this._rerunning ? "Rerunning…" : "Rerun only the persona tracker on the latest message",
+        () => void this.rerun(),
+      );
+      rerun.classList.add("rerun");
+      if (this._rerunning) rerun.classList.add("spinning");
+      rerun.disabled = this._rerunning || !this._chatId;
+      const bar = document.createElement("div");
+      bar.className = "section-bar";
+      bar.append(head, rerun);
+      return bar;
+    }
+
+    /** Ask the Engine to run this package's agent again on the latest message, the same request as its own tracker rerun. */
+    async rerun() {
+      const chatId = this._chatId;
+      if (!chatId || this._rerunning) return;
+      this._rerunning = true;
+      this._error = "";
+      this.render();
+      try {
+        const response = await apiFetch("/api/generate/retry-agents", { method: "POST", body: { chatId, agentTypes: [PACKAGE_ID] } });
+        if (!response.ok) throw new Error(await readError(response, "The rerun failed"));
+        const text = await response.text();
+        let failure = "";
+        for (const line of text.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          let event;
+          try {
+            event = JSON.parse(line.slice(5).trim());
+          } catch {
+            continue;
+          }
+          if (event?.type === "error") failure = typeof event.data === "string" ? event.data : "The rerun failed.";
+          else if (event?.type === "agent_error") failure = event.data?.error || "The persona tracker's run failed.";
+        }
+        if (failure) throw new Error(failure);
+      } catch (error) {
+        this._error = error instanceof Error ? error.message : String(error);
+      } finally {
+        this._rerunning = false;
+        if (chatId === this._chatId) {
+          const message = this._error;
+          await this.load({ quiet: true });
+          if (message && !this._error) this._error = message;
+          this.render();
+        }
+      }
+    }
+
+    iconButton(iconHtml, label, title, onClick, pressed = null) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "icon-button";
+      button.innerHTML = iconHtml;
+      button.setAttribute("aria-label", label);
+      button.title = title;
+      if (pressed !== null) button.setAttribute("aria-pressed", String(pressed));
+      button.addEventListener("click", onClick);
+      return button;
+    }
+
+    textButton(text, title, onClick) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "small";
+      button.textContent = text;
+      button.title = title;
+      button.addEventListener("click", onClick);
+      return button;
+    }
+
+    showError(text) {
+      this._error = text;
+      this.renderMessages();
+    }
+
+    /** The outfit row: one block per clothing slot, each a short list of pieces with a state. */
+    renderOutfit(row) {
+      const wrap = document.createElement("div");
+      wrap.className = "outfit";
+      wrap.setAttribute("data-row", row.id);
+      const head = document.createElement("div");
+      head.className = "outfit-head";
+      const title = document.createElement("span");
+      title.className = "label";
+      title.textContent = row.label;
+      head.append(
+        title,
+        this.iconButton(
+          ICONS.remove,
+          `Turn off ${row.label}`,
+          "Turn the outfit off. The tracker stops filling it and the model stops seeing it. Turn it back on below.",
+          () => {
+            row.off = true;
+            this._dirty = true;
+            this.render();
+            void this.save();
+          },
+        ),
+      );
+      wrap.append(head);
+
+      if (row.previous) {
+        const previous = document.createElement("p");
+        previous.className = "previous";
+        previous.textContent = `Saved before slots existed: ${row.previous}. The tracker sorts it into slots on its next turn, or fill them in yourself. `;
+        previous.append(
+          this.textButton("Dismiss", "Forget this text and keep only the slots", () => {
+            row.previous = "";
+            this._dirty = true;
+            this.render();
+            void this.save();
+          }),
+        );
+        wrap.append(previous);
+      }
+
+      const offSlots = [];
+      for (const [id, label] of SLOTS) {
+        const slot = row.slots?.[id];
+        if (!slot) continue;
+        if (slot.off) offSlots.push([id, label, slot]);
+        else wrap.append(this.renderSlot(row, id, label, slot));
+      }
+      if (offSlots.length > 0) {
+        const tray = document.createElement("div");
+        tray.className = "off-rows";
+        tray.setAttribute("role", "group");
+        tray.setAttribute("aria-label", "Clothing slots turned off");
+        const trayTitle = document.createElement("span");
+        trayTitle.className = "off-title";
+        trayTitle.textContent = "Slots off:";
+        tray.append(trayTitle);
+        for (const [, label, slot] of offSlots) {
+          const on = document.createElement("button");
+          on.type = "button";
+          on.className = "chip";
+          on.innerHTML = `${ICONS.add}<span></span>`;
+          on.querySelector("span").textContent = label;
+          on.setAttribute("aria-label", `Turn ${label} back on`);
+          on.title = "Turn this slot back on. The tracker fills it when the story gives evidence.";
+          on.addEventListener("click", () => {
+            slot.off = false;
+            this._dirty = true;
+            this.render();
+            void this.save();
+          });
+          tray.append(on);
+        }
+        wrap.append(tray);
+      }
+      return wrap;
+    }
+
+    renderSlot(row, id, label, slot) {
+      const block = document.createElement("div");
+      block.className = `slot${slot.locked ? " locked" : ""}`;
+      block.setAttribute("data-slot", id);
+      const head = document.createElement("div");
+      head.className = "slot-head";
+      const name = document.createElement("span");
+      name.className = "slot-name";
+      name.textContent = label;
+      const add = this.iconButton(ICONS.add, `Add a piece to ${label}`, `Add a piece to ${label}`, () => {
+        slot.pieces.push({ item: "", state: "on", where: "" });
+        this._dirty = true;
+        this.render();
+        const inputs = this.shadowRoot.querySelectorAll(`[data-slot="${id}"] .item`);
+        inputs[inputs.length - 1]?.focus();
+      });
+      add.disabled = slot.pieces.length >= LIMITS.pieces;
+      const lock = this.iconButton(
+        slot.locked ? ICONS.locked : ICONS.unlocked,
+        slot.locked ? `Unlock ${label}` : `Lock ${label}`,
+        slot.locked ? "Locked: the tracker won't change this slot" : "Lock so the tracker stops changing this slot",
+        () => {
+          slot.locked = !slot.locked;
+          this._dirty = true;
+          this.render();
+          void this.save();
+        },
+        slot.locked,
+      );
+      const off = this.iconButton(
+        ICONS.remove,
+        `Turn off ${label}`,
+        "Turn this slot off. The tracker stops filling it and the model stops seeing it.",
+        () => {
+          slot.off = true;
+          slot.locked = false;
+          slot.pieces = [];
+          this._dirty = true;
+          this.render();
+          void this.save();
+        },
+      );
+      head.append(name, add, lock, off);
+      block.append(head);
+      if (slot.pieces.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "empty-slot";
+        empty.textContent = "Not established";
+        name.append(empty);
+      }
+      slot.pieces.forEach((piece, index) => block.append(this.renderPiece(slot, id, label, piece, index)));
+      return block;
+    }
+
+    renderPiece(slot, slotId, slotLabel, piece, index) {
+      const line = document.createElement("div");
+      line.className = `piece state-${piece.state.replace(/\s+/gu, "-")}`;
+      const item = document.createElement("input");
+      item.type = "text";
+      item.className = "item";
+      item.value = piece.item;
+      item.maxLength = LIMITS.item;
+      item.placeholder = "Piece, e.g. White shirt";
+      item.setAttribute("aria-label", `${slotLabel} piece ${index + 1}`);
+      item.addEventListener("input", () => {
+        piece.item = item.value;
+        this._dirty = true;
+      });
+      item.addEventListener("change", () => void this.save());
+      item.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          item.blur();
+        }
+      });
+
+      const state = document.createElement("select");
+      state.setAttribute("aria-label", `State of ${piece.item || "piece"}`);
+      for (const value of PIECE_STATES) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        option.selected = value === piece.state;
+        state.append(option);
+      }
+      state.addEventListener("change", () => {
+        piece.state = state.value;
+        if (piece.state === "on") piece.where = "";
+        this._dirty = true;
+        this.render();
+        void this.save();
+        if (piece.state !== "on") this.shadowRoot.querySelectorAll(`[data-slot="${slotId}"] .where`)[index]?.focus();
+      });
+
+      const keep = this.iconButton(
+        ICONS.save,
+        `Save ${piece.item || "piece"} to the wardrobe`,
+        "Save this piece to the wardrobe, to put on again in any chat",
+        () => this.savePiece(slotId, piece.item),
+      );
+      keep.disabled = !this._wardrobe || !piece.item.trim();
+      const remove = this.iconButton(ICONS.remove, `Remove ${piece.item || "piece"}`, "Remove this piece", () => {
+        slot.pieces.splice(index, 1);
+        this._dirty = true;
+        this.render();
+        void this.save();
+      });
+      line.append(item, state, keep, remove);
+
+      if (piece.state !== "on") {
+        const where = document.createElement("input");
+        where.type = "text";
+        where.className = "where";
+        where.value = piece.where;
+        where.maxLength = LIMITS.where;
+        where.placeholder = piece.state === "off" ? "Left where? e.g. on the hall peg" : "Detail (optional)";
+        where.setAttribute("aria-label", `Where ${piece.item || "the piece"} is`);
+        where.addEventListener("input", () => {
+          piece.where = where.value;
+          this._dirty = true;
+        });
+        where.addEventListener("change", () => void this.save());
+        where.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            where.blur();
+          }
+        });
+        line.append(where);
+      }
+      return line;
+    }
+
+    outfitRow() {
+      return this._rows.find((row) => row.id === "outfit") || null;
+    }
+
+    savePiece(slotId, text) {
+      const item = text.trim();
+      if (!this._wardrobe || !item) return;
+      const pieces = this._wardrobe.pieces;
+      if (pieces.some((piece) => piece.slot === slotId && piece.item.toLowerCase() === item.toLowerCase())) {
+        this.showError(`${item} is already in the wardrobe.`);
+        return;
+      }
+      if (pieces.length >= LIMITS.savedPieces) {
+        this.showError(`The wardrobe can keep at most ${LIMITS.savedPieces} pieces.`);
+        return;
+      }
+      this._wardrobe = { ...this._wardrobe, pieces: [...pieces, { id: newWardrobeId(), slot: slotId, item }] };
+      this._wardrobeOpen = true;
+      this.render();
+      void this.saveWardrobe();
+    }
+
+    /** Saved outfits and pieces for this persona, shared by every chat that uses it. */
+    renderWardrobe() {
+      const wardrobe = this._wardrobe;
+      const details = document.createElement("details");
+      details.className = "wardrobe";
+      details.open = this._wardrobeOpen;
+      details.addEventListener("toggle", () => {
+        this._wardrobeOpen = details.open;
+      });
+      const summary = document.createElement("summary");
+      const count = wardrobe.outfits.length + wardrobe.pieces.length;
+      summary.textContent = count ? `Wardrobe (${count})` : "Wardrobe";
+      details.append(summary);
+      const body = document.createElement("div");
+      body.className = "wardrobe-body";
+      details.append(body);
+      const outfit = this.outfitRow();
+      const canDress = Boolean(outfit && !outfit.off);
+
+      if (count === 0) {
+        body.append(
+          this.note(
+            "Save what your persona wears now as a named outfit, or save single pieces with the bookmark button. The tracker puts saved outfits on when the story says so, in every chat with this persona.",
+          ),
+        );
+      }
+
+      for (const saved of wardrobe.outfits) {
+        const line = document.createElement("div");
+        line.className = "saved-outfit";
+        const name = document.createElement("input");
+        name.type = "text";
+        name.value = saved.name;
+        name.maxLength = LIMITS.outfitName;
+        name.setAttribute("aria-label", "Outfit name");
+        name.addEventListener("input", () => {
+          this._dirty = true;
+        });
+        name.addEventListener("change", () => {
+          const next = name.value.trim();
+          const taken = wardrobe.outfits.some((other) => other !== saved && other.name.toLowerCase() === next.toLowerCase());
+          if (!next || taken) {
+            name.value = saved.name;
+            this._dirty = false;
+            if (taken) this.showError(`Another outfit is already called ${next}.`);
+            return;
+          }
+          saved.name = next;
+          void this.saveWardrobe();
+        });
+        name.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            name.blur();
+          }
+        });
+        const wear = this.textButton("Wear", "Put this outfit on now. Pieces left somewhere stay where they are.", () =>
+          void this.wear(saved.id),
+        );
+        wear.disabled = !canDress;
+        const star = this.iconButton(
+          ICONS.star,
+          saved.isDefault ? `${saved.name} is the default outfit` : `Make ${saved.name} the default outfit`,
+          "Default outfit: worn when a chat starts and the story hasn't shown any clothes",
+          () => {
+            const make = !saved.isDefault;
+            for (const other of wardrobe.outfits) other.isDefault = false;
+            saved.isDefault = make;
+            this.render();
+            void this.saveWardrobe();
+          },
+          saved.isDefault,
+        );
+        star.classList.add("star");
+        const replace = this.iconButton(
+          ICONS.refresh,
+          `Replace ${saved.name} with the current outfit`,
+          "Replace this saved outfit with what your persona wears now",
+          () => {
+            const slots = this.currentWornSlots();
+            if (!slots) return this.showError("Nothing is worn right now, so there is nothing to save.");
+            if (!globalThis.confirm?.(`Replace the saved outfit "${saved.name}" with what your persona wears now?`)) return;
+            saved.slots = slots;
+            this.render();
+            void this.saveWardrobe();
+          },
+        );
+        replace.disabled = !canDress;
+        const remove = this.iconButton(ICONS.remove, `Delete ${saved.name}`, "Delete this saved outfit", () => {
+          if (!globalThis.confirm?.(`Delete the saved outfit "${saved.name}"? Every chat with this persona loses it.`)) return;
+          wardrobe.outfits = wardrobe.outfits.filter((other) => other !== saved);
+          this.render();
+          void this.saveWardrobe();
+        });
+        const pieces = document.createElement("div");
+        pieces.className = "summary";
+        pieces.textContent =
+          SLOTS.filter(([id]) => saved.slots?.[id]?.length)
+            .map(([id, label]) => `${label}: ${saved.slots[id].map((piece) => piece.item).join(", ")}`)
+            .join(" · ") || "No pieces";
+        line.append(name, wear, star, replace, remove, pieces);
+        body.append(line);
+      }
+
+      const form = document.createElement("form");
+      form.className = "save-outfit";
+      const newName = document.createElement("input");
+      newName.type = "text";
+      newName.maxLength = LIMITS.outfitName;
+      newName.placeholder = "Name, e.g. Work";
+      newName.setAttribute("aria-label", "Name for the current outfit");
+      newName.addEventListener("input", () => {
+        this._dirty = Boolean(newName.value);
+      });
+      const submit = document.createElement("button");
+      submit.type = "submit";
+      submit.className = "small";
+      submit.textContent = "Save current outfit";
+      submit.disabled = !canDress || wardrobe.outfits.length >= LIMITS.outfits;
+      form.append(newName, submit);
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const name = newName.value.trim();
+        if (!name) return newName.focus();
+        if (wardrobe.outfits.some((other) => other.name.toLowerCase() === name.toLowerCase())) {
+          return this.showError(`An outfit is already called ${name}. Use its replace button to update it.`);
+        }
+        const slots = this.currentWornSlots();
+        if (!slots) return this.showError("Nothing is worn right now, so there is nothing to save.");
+        wardrobe.outfits = [...wardrobe.outfits, { id: newWardrobeId(), name, slots, isDefault: false }];
+        this._dirty = false;
+        this.render();
+        void this.saveWardrobe();
+      });
+      body.append(form);
+
+      if (wardrobe.pieces.length > 0) {
+        const title = document.createElement("span");
+        title.className = "group-title";
+        title.textContent = "Pieces: select one to put it on";
+        body.append(title);
+        for (const [id, label] of SLOTS) {
+          const saved = wardrobe.pieces.filter((piece) => piece.slot === id);
+          if (saved.length === 0) continue;
+          const group = document.createElement("div");
+          group.className = "saved-pieces";
+          group.setAttribute("role", "group");
+          group.setAttribute("aria-label", `Saved ${label}`);
+          const groupTitle = document.createElement("span");
+          groupTitle.className = "off-title";
+          groupTitle.textContent = `${label}:`;
+          group.append(groupTitle);
+          for (const piece of saved) {
+            const chip = document.createElement("span");
+            chip.className = "saved-piece";
+            const putOn = document.createElement("button");
+            putOn.type = "button";
+            putOn.className = "chip";
+            putOn.textContent = piece.item;
+            putOn.title = `Put on: adds it to ${label}`;
+            const slot = outfit?.slots?.[id];
+            putOn.disabled = !canDress || !slot || slot.off || slot.locked || slot.pieces.length >= LIMITS.pieces;
+            putOn.addEventListener("click", () => {
+              slot.pieces.push({ item: piece.item, state: "on", where: "" });
+              this.render();
+              void this.save();
+            });
+            const remove = this.iconButton(ICONS.remove, `Delete ${piece.item} from the wardrobe`, "Delete this saved piece", () => {
+              wardrobe.pieces = wardrobe.pieces.filter((other) => other !== piece);
+              this.render();
+              void this.saveWardrobe();
+            });
+            chip.append(putOn, remove);
+            group.append(chip);
+          }
+          body.append(group);
+        }
+      }
+      return details;
+    }
+
+    /** What the persona wears now (pieces that are off are left out), as a saved outfit's slots, or null. */
+    currentWornSlots() {
+      const outfit = this.outfitRow();
+      if (!outfit || outfit.off) return null;
+      const slots = {};
+      for (const [id] of SLOTS) {
+        const slot = outfit.slots?.[id];
+        if (!slot || slot.off) continue;
+        const worn = slot.pieces.filter((piece) => piece.state !== "off" && piece.item.trim()).map((piece) => ({ item: piece.item.trim() }));
+        if (worn.length) slots[id] = worn;
+      }
+      return Object.keys(slots).length ? slots : null;
     }
 
     // The `roleplay-tracker` slot: a small control in the chat's tracker bar, also used as this section's icon in
@@ -584,7 +1241,7 @@
     }
   }
 
-  ModernPersonaTrackerElement.contract = Object.freeze({ packageId: "modern-persona-tracker", stateSchemaVersion: 1 });
+  ModernPersonaTrackerElement.contract = Object.freeze({ packageId: PACKAGE_ID, stateSchemaVersion: 2 });
 
   if (!customElements.get(TAG_NAME)) customElements.define(TAG_NAME, ModernPersonaTrackerElement);
 })();

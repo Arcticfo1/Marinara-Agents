@@ -3243,8 +3243,8 @@
         },
         "id": "modern-persona-tracker",
         "name": "Modern Persona Tracker",
-        "version": "0.1.4",
-        "description": "Keeps your persona's outfit, condition, sleep and meals, activity, belongings, language and unanswered messages, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
+        "version": "0.2.0",
+        "description": "Keeps your persona's outfit piece by piece, condition, sleep and meals, activity, belongings and unanswered messages, with a wardrobe of saved outfits, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
           "maxExclusive": "3.0.0"
@@ -3266,23 +3266,23 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "b10ab3218d2ae6a2a834a8a23f473ad6d97a51033b781e6152c5040290a50462",
-            "bytes": 5826
+            "sha256": "cc4fd7e962bd9759b2fa220a268c6d907f80a9fb58c008680bfb986b638a88f7",
+            "bytes": 7054
           },
           {
             "path": "server.mjs",
-            "sha256": "e62c94915b5f5eec305a742dcdc9120ef7153bde058a026aced2e29878d5db1c",
-            "bytes": 11582
+            "sha256": "0c1c48db34fc6faf39ebacd90fedb8d2a9b81fb097a1f3849eb47f8414fa970e",
+            "bytes": 15523
           },
           {
             "path": "core.mjs",
-            "sha256": "4adb25130592198ab95c7bc3cc811e428782565527fe5a3513bad7ed251690a2",
-            "bytes": 9717
+            "sha256": "4cff753ab8250cecae55aad15ab7321e806440338f06edabcff6d008be278fb2",
+            "bytes": 20823
           },
           {
             "path": "client.js",
-            "sha256": "4e334de7e66cafaa4d0cfaa8030448389a098f907869c30074ed3e1ac1ae05b9",
-            "bytes": 26799
+            "sha256": "3bf78941aa147bb92ef77ed0012ef7b229c3a4e63462fb34a9f56e442f7b9e46",
+            "bytes": 57918
           }
         ],
         "permissions": [
@@ -3297,9 +3297,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-persona-tracker-0.1.4.zip",
-        "sha256": "2a8885d14de1d639395989ea21f4a7b4743d4e84ad298688d2468ab361a1ec1a",
-        "bytes": 56018
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-persona-tracker-0.2.0.zip",
+        "sha256": "4058c321f05fc5092fa6a02868a5fc161f26dc5ac8a020a49e71964055b613e5",
+        "bytes": 103452
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-persona-tracker/README.md"
     },

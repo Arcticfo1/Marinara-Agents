@@ -1,12 +1,12 @@
 # Modern Persona Tracker
 
-Keeps track of your persona's physical state in Roleplay chats and gives it to the model every turn. It writes seven rows: **Outfit**, **Condition**, **Sleep & food**, **Doing right now**, **Carrying**, **Speaking** and **Unanswered messages**. The section opens with your persona's picture and name. You can add your own rows, such as Mood, Money or Notes, and the model reads those too.
+Keeps track of your persona's physical state in Roleplay chats and gives it to the model every turn. It tracks the **Outfit**, piece by piece in clothing slots, plus **Condition**, **Sleep & food**, **Doing right now**, **Carrying** and **Unanswered messages**. A **wardrobe** keeps saved outfits for each persona. The section opens with your persona's picture and name. You can add your own rows, such as Mood, Money or Notes, and the model reads those too.
 
 ## Set up a chat
 
 1. Install **Modern Persona Tracker** from **Agents**, then restart Marinara.
 2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Persona Tracker**. Choose its connection. It runs in its own request rather than sharing one with other agents: leave **Batch with other agents** off.
-3. Open the tracker window. The **Modern Persona Tracker** section shows the rows.
+3. Open the tracker window. The **Persona** section shows the rows. Select its header to collapse or expand it. The rerun button beside the header runs only the persona tracker again on the latest message.
 
 It needs no other tracker. Its rows go into the prompt on their own.
 
@@ -14,17 +14,38 @@ It needs no other tracker. Its rows go into the prompt on their own.
 
 | Rows | Written by | You can |
 | --- | --- | --- |
-| The seven tracker rows | The tracker, once the chat establishes them | Edit, lock, empty, turn off |
+| The tracker rows | The tracker, once the chat establishes them | Edit, lock, empty, turn off |
 | Any row you add | You only. The tracker reads it as context and never changes it | Rename, edit, lock, delete |
 
 - **Lock** a row to stop the tracker from changing it. If you empty a tracker row, it comes back when the story gives evidence for it, unless it's locked.
 - **Turn off** a tracker row you don't use with its × button. The tracker stops filling it and the model stops seeing it. Turned-off rows are listed under the others; select one to turn it back on. Location isn't a row because World State already tracks it. Work and upcoming plans aren't rows either; they belong in an agenda.
 - Each reply and each swipe keeps its own rows. Swiping to a different reply shows the rows that were saved with it. Your edits apply to the newest reply.
 - Tracker rows that are on always show, even when empty. An empty row isn't sent to the model.
-- The chat decides the outfit. Until the chat shows what your persona is wearing, the tracker uses the outfit described in your persona card (Appearance or Description). If the card lists several outfits, it uses the one the scene points to, or leaves Outfit empty. It doesn't invent clothes. Put the outfit in the card, or type it into the row, if you want a starting point.
 - Phones, keys, wallets and bags go in **Carrying**, not **Outfit**.
 - The tracker never records your persona's thoughts, mood or decisions. Keep a **Mood** row yourself if you want one.
 
+## Outfit
+
+The outfit has seven slots: **Outerwear**, **Top**, **Bottom**, **Underwear**, **Legwear**, **Footwear** and **Accessories** (glasses, a watch, jewellery, a hat, a belt, a scarf). A dress goes in Top and leaves Bottom empty.
+
+- Each piece has a state: **on**, **open**, **pushed aside**, **half off** or **off**. These are the same words Modern Intimacy Tracker uses.
+- A piece that's **off** stays in its slot with where it was left, such as "on the hall peg", until it's worn again.
+- Use **+** to add a piece, the lock to stop the tracker from changing a slot, and **×** to turn a slot off. A slot that's off is never filled or sent. Turn it back on from **Slots off** under the slots.
+- The model gets the outfit as one line, for example: `Outfit: White shirt (open); Black jeans; Silver watch. Off: Navy coat (on the hall peg)`.
+- The chat decides the outfit. Until the chat shows what your persona is wearing, the tracker uses the default outfit from your wardrobe, or else the outfit described in your persona card (Appearance or Description). It doesn't invent clothes.
+- An outfit saved by version 0.1 shows above the slots until the tracker sorts it into them on its next turn. You can fill the slots yourself or select **Dismiss** instead.
+
+## Wardrobe
+
+Each persona has one wardrobe, shared by every chat with that persona. Open **Wardrobe** at the bottom of the section.
+
+- To save what your persona wears now, type a name such as Work or Gym and select **Save current outfit**. Pieces that are off aren't saved.
+- To save a single piece, select the bookmark next to it. Saved pieces are listed by slot; select one to put it on.
+- **Wear** puts a saved outfit on. It replaces what's worn in each slot. Pieces left somewhere stay where they are. Accessories the outfit doesn't include, such as a watch, stay on. Locked and turned-off slots don't change.
+- The **star** makes an outfit the default, worn when a chat starts and the story hasn't shown any clothes.
+- The refresh button replaces a saved outfit with what your persona wears now. The **×** button deletes it from every chat.
+- The tracker reads your wardrobe. When the story says your persona changed into a saved outfit, such as "her gym clothes" with an outfit called Gym, it puts that outfit on. It never changes the wardrobe, and the main model never sees it.
+
 ## Using another device
 
-Editing rows uses Marinara's protected package routes. On the computer running Marinara it works as is. On another device, enter the Engine's Admin Secret under **Settings → Advanced → Admin Access**.
+Editing rows and the wardrobe uses Marinara's protected package routes. On the computer running Marinara it works as is. On another device, enter the Engine's Admin Secret under **Settings → Advanced → Admin Access**.
