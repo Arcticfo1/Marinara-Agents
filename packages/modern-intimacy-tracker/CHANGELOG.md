@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.12 — 2026-12-16
+
+- A rerun button beside the section header runs only the intimacy tracker again on the latest message, without rerunning the other trackers. Corrections you made on that message still hold.
+- In clothing edit mode, the crossed-out eye marks an outfit piece as not worn, for an item the persona or character tracker listed by mistake. It's hidden from the list, the agent won't report it, and the prompt says the person isn't wearing it. The mark lasts until the outfit no longer names the piece; **Show** brings it back sooner.
+
 ## 0.1.11 — 2026-12-15
 
 - Repeated releases ramp up. The tracker counts releases per scene and keeps recent rounds, which wear off over story time. Each recent round makes the next release more tiring, on a compounding curve, and slows the build-up toward it. Three new profile settings tune it: **Fatigue ramp** (50%), **Slowdown per round** (25%) and **Round recovery** (2 hours). Sleep clears recent rounds.

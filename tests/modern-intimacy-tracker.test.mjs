@@ -24,6 +24,7 @@ import {
   peopleRefs,
   personaRows,
   promptBlock,
+  reconcileDropped,
   reconcileOverlay,
   releaseFatigue,
   roundFactor,
@@ -933,4 +934,45 @@ test("repeated releases are counted, tire more on a curve and slow the next buil
     { resolve, profiles },
   );
   assert.equal(slept.state.people[KEN].strain, 0);
+});
+
+test("a piece marked not worn is hidden from the agent's clothing, named in the prompt, and goes when the outfit drops it", () => {
+  const outfit = "Grey skirt; black heels; silver phone";
+  const start = stateWith(
+    { [AVA]: { bar: 60, stage: 2, outfitSeen: outfit, overlay: [{ item: "silver phone", state: "off", where: "" }] } },
+    { mode: true, participants: [AVA] },
+  );
+  const marked = applyChatAction(start, { type: "setPerson", key: AVA, dropped: ["silver phone"] }).state;
+  assert.deepEqual(marked.people[AVA].dropped, ["silver phone"]);
+  assert.deepEqual(marked.people[AVA].overlay, []);
+
+  const reported = applyAgentResult(
+    marked,
+    {
+      people: {
+        p1: {
+          clothing: [
+            { item: "phone", state: "off", where: "" },
+            { item: "heels", state: "off", where: "floor" },
+          ],
+        },
+      },
+    },
+    { resolve },
+  );
+  assert.deepEqual(
+    reported.state.people[AVA].overlay.map((entry) => entry.item),
+    ["heels"],
+  );
+
+  const context = agentContext(marked, { roster });
+  assert.deepEqual(context.people[0].notWorn, ["silver phone"]);
+  assert.match(promptBlock(marked, {}), /Ava: not wearing silver phone at all/);
+
+  assert.deepEqual(reconcileDropped(["silver phone"], outfit), ["silver phone"]);
+  assert.deepEqual(reconcileDropped(["silver phone"], "Grey skirt; black heels"), []);
+  const moved = advanceState(marked, {
+    roster: [{ ...roster[0], outfit: "Grey skirt; black heels", outfitSource: "persona tracker" }, roster[1]],
+  });
+  assert.deepEqual(moved.state.people[AVA].dropped, []);
 });

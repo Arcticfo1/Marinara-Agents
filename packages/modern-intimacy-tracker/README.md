@@ -6,7 +6,7 @@ Keeps intimate scenes consistent in Roleplay chats between adult characters. It 
 
 1. Install **Modern Intimacy Tracker** from **Agents**, then restart Marinara.
 2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Intimacy Tracker**. Choose its connection. It runs in its own request rather than sharing one with other agents: leave **Batch with other agents** off.
-3. Open the tracker window. The **Intimacy** section has a card for your persona and each character. Click its header to collapse or expand it. It stays as you left it on this browser, shows **Scene** while intimate mode is on, and still shows a pending "Start intimate mode?" question when collapsed.
+3. Open the tracker window. The **Intimacy** section has a card for your persona and each character. Click its header to collapse or expand it. The circular arrow beside the header reruns only the intimacy tracker on the latest message, like the rerun button on Character Tracker. It stays as you left it on this browser, shows **Scene** while intimate mode is on, and still shows a pending "Start intimate mode?" question when collapsed.
 
 It needs no other tracker. It works best with these Modern packages:
 
@@ -126,7 +126,9 @@ The tracker checks the position first on every reply. The box shows it as text; 
 
 Clothing is never copied. Each card lists the pieces of the outfit from Modern Persona Tracker or Character Tracker in one list: pieces that are on show plainly, and pieces that are off, open, pushed aside or half off show their state and where they ended up. The × on a changed piece puts it back on.
 
-Click the pencil to edit: set each piece's state and where it is, or click **Add item** for a piece the outfit doesn't name. A piece you add stays until you remove it or set it back on, or the tracker reports everyone dressed. Any other piece drops out once the outfit no longer names it. To change the outfit itself, edit it in the tracker it comes from. If clothes are still off when the scene ends, the section reminds you to clear them, or to check that the other trackers show the new outfits.
+Click the pencil to edit: set each piece's state and where it is, or click **Add item** for a piece the outfit doesn't name. A piece you add stays until you remove it or set it back on, or the tracker reports everyone dressed. Any other piece drops out once the outfit no longer names it. To change the outfit itself, edit it in the tracker it comes from.
+
+If the outfit names something that isn't worn, such as an item the other tracker picked up by mistake, click the crossed-out eye beside it in edit mode. The piece disappears from the list, the agent is told not to report it, and the prompt says the person isn't wearing it. It stays hidden until the other tracker drops it from the outfit; **Show** under the list brings it back sooner. The tracker doesn't change the other tracker's outfit, so fix it there too. If clothes are still off when the scene ends, the section reminds you to clear them, or to check that the other trackers show the new outfits.
 
 ## Supplies and last intimate
 

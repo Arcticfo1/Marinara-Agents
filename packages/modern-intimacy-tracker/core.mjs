@@ -455,6 +455,7 @@ export function emptyPerson(name = "") {
     sceneReleases: 0,
     strain: 0,
     overlay: [],
+    dropped: [],
     outfitSeen: "",
     outfitSource: "",
     locks: { bar: false, overlay: false, custom: false },
@@ -547,6 +548,7 @@ function normalizeStoredPerson(raw) {
   person.sceneReleases = Number.isInteger(raw.sceneReleases) ? clamp(raw.sceneReleases, 0, 99) : person.releasedThisScene ? 1 : 0;
   person.strain = finite(raw.strain) ? clamp(raw.strain, 0, 20) : 0;
   person.overlay = normalizeOverlay(raw.overlay);
+  person.dropped = normalizeDropped(raw.dropped);
   person.outfitSeen = clean(raw.outfitSeen, 600);
   person.outfitSource = clean(raw.outfitSource, 40);
   person.locks = {
@@ -1019,17 +1021,51 @@ function settle(person, profile, modeOn, { fresh = false } = {}) {
 }
 
 /**
+ * Pieces the author marked as not worn: the outfit from another tracker names them by mistake. Kept as the outfit's own
+ * wording so the panel can match them.
+ */
+export function normalizeDropped(input) {
+  if (!Array.isArray(input)) return [];
+  const dropped = [];
+  for (const raw of input) {
+    const item = clean(raw, LIMITS.item);
+    if (!item || dropped.some((other) => other.toLowerCase() === item.toLowerCase())) continue;
+    dropped.push(item);
+    if (dropped.length >= LIMITS.overlay) break;
+  }
+  return dropped;
+}
+
+/** True when the outfit text still mentions the piece: one of its words of three letters or more appears in it. */
+function outfitMentions(text, item) {
+  const words = item.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
+  return words.length === 0 || words.some((word) => text.includes(word));
+}
+
+/** A not-worn mark lasts while the outfit still names the piece; once the other tracker drops it, the mark goes too. */
+export function reconcileDropped(dropped, outfit) {
+  const text = clean(outfit, 600).toLowerCase();
+  if (!text) return dropped;
+  return dropped.filter((item) => outfitMentions(text, item));
+}
+
+/** Whether a reported clothing piece is one the author marked as not worn. */
+function isDroppedPiece(dropped, item) {
+  const name = item.toLowerCase();
+  return dropped.some((other) => {
+    const mark = other.toLowerCase();
+    return mark === name || mark.includes(name) || name.includes(mark);
+  });
+}
+
+/**
  * Overlay entries whose garment the outfit no longer mentions are dropped. An unknown outfit drops nothing, and a piece
  * the author added by hand stays.
  */
 export function reconcileOverlay(overlay, outfit) {
   const text = clean(outfit, 600).toLowerCase();
   if (!text) return overlay;
-  return overlay.filter((entry) => {
-    if (entry.added) return true;
-    const words = entry.item.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
-    return words.length === 0 || words.some((word) => text.includes(word));
-  });
+  return overlay.filter((entry) => entry.added || outfitMentions(text, entry.item));
 }
 
 function intimateEntries(keys, clock, names) {
@@ -1106,6 +1142,7 @@ export function advanceState(previous, { roster = [], clock = null, profiles = {
       person.outfitSeen = clean(entry.outfit, 600);
       person.outfitSource = clean(entry.outfitSource, 40);
       person.overlay = reconcileOverlay(person.overlay, person.outfitSeen);
+      person.dropped = reconcileDropped(person.dropped, person.outfitSeen);
     }
     state.people[entry.key] = person;
   }
@@ -1248,7 +1285,9 @@ export function applyAgentResult(input, result, { profiles = {}, fields = [], ag
     }
 
     if (Array.isArray(change.clothing) && !person.locks.overlay) {
-      const reported = normalizeOverlay(change.clothing).map(({ added, ...entry }) => ({ ...entry, item: named(entry.item), where: named(entry.where) }));
+      const reported = normalizeOverlay(change.clothing)
+        .map(({ added, ...entry }) => ({ ...entry, item: named(entry.item), where: named(entry.where) }))
+        .filter((entry) => !isDroppedPiece(person.dropped, entry.item));
       // Pieces the author added stay unless the agent reports everyone dressed again ([]), and keep their mark.
       const added = person.overlay.filter((entry) => entry.added);
       const isAdded = (entry) => added.some((other) => other.item.toLowerCase() === entry.item.toLowerCase());
@@ -1362,6 +1401,10 @@ export function applyChatAction(input, action, { profiles = {}, fields = [] } = 
         person.releasedThisScene = person.sceneReleases > 0;
       }
       if (action.overlay !== undefined) person.overlay = normalizeOverlay(action.overlay, { strict: true });
+      if (action.dropped !== undefined) {
+        person.dropped = normalizeDropped(action.dropped);
+        person.overlay = person.overlay.filter((entry) => entry.added || !isDroppedPiece(person.dropped, entry.item));
+      }
       if (isRecord(action.locks)) {
         for (const lock of ["bar", "overlay", "custom"]) if (typeof action.locks[lock] === "boolean") person.locks[lock] = action.locks[lock];
       }
@@ -1456,6 +1499,7 @@ export function agentContext(state, { roster = [], profiles = {}, fields = [], s
       view.outfit = person.outfitSeen || "unknown";
       view.clothingChanges = person.overlay;
     } else if (person.overlay.length > 0) view.clothingChanges = person.overlay;
+    if (person.dropped.length && view.outfit) view.notWorn = person.dropped;
     const locked = Object.entries(person.locks).filter(([, value]) => value).map(([lock]) => (lock === "overlay" ? "clothing" : lock === "bar" ? "arousal" : "custom"));
     if (locked.length) view.locked = locked;
     const custom = fields.filter((field) => field.scope === "person" && field.agent);
@@ -1613,8 +1657,12 @@ export function promptBlock(state, { profiles = {}, fields = [], supplies = [], 
   }
   const overlays = sceneKeys
     .map((key) => [key, state.people[key]])
-    .filter(([, person]) => person?.overlay.length)
-    .map(([, person]) => `${person.name}: ${person.overlay.map((entry) => `${entry.item} ${entry.state}${entry.where ? ` (${entry.where})` : ""}`).join(", ")}`);
+    .filter(([, person]) => person?.overlay.length || person?.dropped.length)
+    .map(([, person]) => {
+      const parts = person.overlay.map((entry) => `${entry.item} ${entry.state}${entry.where ? ` (${entry.where})` : ""}`);
+      if (person.dropped.length) parts.push(`not wearing ${person.dropped.join(", ")} at all`);
+      return `${person.name}: ${parts.join(", ")}`;
+    });
   if (overlays.length) lines.push("Clothing changed from the outfits given elsewhere:", ...overlays.map((line) => `- ${line}`));
   lines.push("Arousal:");
   for (const key of sceneKeys) {

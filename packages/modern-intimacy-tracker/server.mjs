@@ -430,6 +430,7 @@ function createRepository(runtime) {
         strain: person?.strain ?? 0,
         lastChange: snap.stateAnchor === snap.anchor ? person?.lastChange ?? null : null,
         overlay: person?.overlay ?? [],
+        dropped: person?.dropped ?? [],
         outfit,
         locks: person?.locks ?? { bar: false, overlay: false, custom: false },
         custom: person?.custom ?? {},

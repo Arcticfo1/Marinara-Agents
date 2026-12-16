@@ -6,6 +6,7 @@
 (() => {
   const TAG_NAME = "marinara-capability-modern-intimacy-tracker";
   const API_ROOT = "/api/modern-intimacy-tracker/v1/chats";
+  const PACKAGE_ID = "modern-intimacy-tracker";
   const POLL_MS = 4000;
   const BAR_MAX = 150;
   const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -21,6 +22,8 @@
     remove: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
     add: icon('<path d="M5 12h14"/><path d="M12 5v14"/>'),
     person: icon('<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/>'),
+    rerun: icon('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
+    eyeOff: icon('<path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.39-1.61"/><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="m2 2 20 20"/>'),
     pencil: icon('<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'),
     chevron: icon('<path d="m6 9 6 6 6-6"/>'),
     heart: icon('<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>'),
@@ -74,7 +77,8 @@
    * author added that the outfit doesn't name. `overlayItem` is the name the overlay uses, when it has one.
    */
   function clothingRows(person) {
-    const garments = person.outfit ? outfitGarments(person.outfit.text) : [];
+    const dropped = new Set((person.dropped ?? []).map((item) => item.toLowerCase()));
+    const garments = person.outfit ? outfitGarments(person.outfit.text).filter((garment) => !dropped.has(garment.name.toLowerCase())) : [];
     const rows = garments.map((garment) => ({ name: garment.name, state: garment.removed ? "off" : "on", where: "", overlayItem: null, fromOutfit: true }));
     const taken = new Set();
     for (const entry of person.overlay) {
@@ -204,7 +208,11 @@
     * { box-sizing: border-box; }
     .body { display: grid; gap: 0.5rem; padding: 0.5rem; font: inherit; color: var(--foreground, #f4f4f5);
       font-size: calc(0.8125rem * var(--tracker-panel-font-scale, 1)); }
-    .section-head { display: flex; align-items: center; gap: 0.25rem; width: 100%; min-height: 1.75rem; margin: 0; padding: 0 0.125rem;
+    .section-bar { display: flex; align-items: center; gap: 0.25rem; }
+    .section-bar .rerun svg { width: 13px; height: 13px; }
+    .section-bar .rerun.spinning svg { animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .section-head { display: flex; align-items: center; gap: 0.25rem; flex: 1; min-width: 0; min-height: 1.75rem; margin: 0; padding: 0 0.125rem;
       border: 0; border-radius: var(--radius-sm, 0.25rem); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; user-select: none; }
     .section-head:hover { background: color-mix(in oklab, var(--accent, #3f3f46) 18%, transparent); }
     .section-head .chevron, .section-head .section-icon { display: inline-flex; flex: none; color: var(--tracker-profile-icon, var(--muted-foreground, #a1a1aa)); }
@@ -217,7 +225,7 @@
       letter-spacing: 0.08em; font-size: calc(0.625rem * var(--tracker-panel-font-scale, 1)); color: color-mix(in oklab, var(--foreground, #f4f4f5) 62%, transparent); }
     .section-badge { flex: none; border-radius: 999px; padding: 0 0.375rem; font-size: calc(0.625rem * var(--tracker-panel-font-scale, 1));
       background: color-mix(in oklab, var(--primary, #a78bfa) 22%, transparent); color: var(--foreground, #f4f4f5); }
-    @media (prefers-reduced-motion: reduce) { .section-head .chevron { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .section-head .chevron { transition: none; } .section-bar .rerun.spinning svg { animation: none; } }
     .bar-row, .mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.5rem; }
     .card, .box { display: grid; gap: 0.375rem; border-radius: var(--radius-sm, 0.5rem); padding: 0.5rem;
       background: color-mix(in oklab, var(--muted, #27272a) 22%, transparent); }
@@ -336,6 +344,7 @@
       this._adding = new Set();
       this._clothingEdit = new Set();
       this._positionEdit = false;
+      this._rerunning = false;
       this.onCapabilityProps = () => this.syncProps();
       this.onVisibility = () => this.schedulePoll();
     }
@@ -476,6 +485,8 @@
       if (this._collapsed) {
         // A pending question still shows, so collapsing never hides a decision waiting on the author.
         if (this._data?.modeRequest === "on") body.append(this.renderAsk());
+        if (this._rerunning) body.append(this.message("note", "Rerunning…"));
+        else if (this._error) body.append(this.message("error", this._error));
         return;
       }
       if (this._status === "loading") {
@@ -513,6 +524,56 @@
     /** Header like the built-in tracker sections: chevron, icon and title, and the whole row toggles collapse. */
     renderSectionHead(data) {
       const collapsed = this._collapsed;
+      const rerun = el("button", {
+        type: "button",
+        class: `icon-button rerun${this._rerunning ? " spinning" : ""}`,
+        html: ICONS.rerun,
+        disabled: this._rerunning || !this._chatId,
+        "aria-label": this._rerunning ? "Rerunning the intimacy tracker" : "Rerun the intimacy tracker",
+        title: this._rerunning ? "Rerunning…" : "Rerun only the intimacy tracker on the latest message",
+        on: { click: () => void this.rerun() },
+      });
+      return el("div", { class: "section-bar" }, this.renderCollapseButton(data, collapsed), rerun);
+    }
+
+    /** Ask the Engine to run this package's agent again on the latest message, the same request as its own tracker rerun. */
+    async rerun() {
+      const chatId = this._chatId;
+      if (!chatId || this._rerunning) return;
+      this._rerunning = true;
+      this._error = "";
+      this.render();
+      try {
+        const response = await apiFetch("/api/generate/retry-agents", { method: "POST", body: { chatId, agentTypes: [PACKAGE_ID] } });
+        if (!response.ok) throw new Error(await readError(response, "The rerun failed"));
+        const text = await response.text();
+        let failure = "";
+        for (const line of text.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          let event;
+          try {
+            event = JSON.parse(line.slice(5).trim());
+          } catch {
+            continue;
+          }
+          if (event?.type === "error") failure = typeof event.data === "string" ? event.data : "The rerun failed.";
+          else if (event?.type === "agent_error") failure = event.data?.error || "The intimacy tracker's run failed.";
+        }
+        if (failure) throw new Error(failure);
+      } catch (error) {
+        this._error = error instanceof Error ? error.message : String(error);
+      } finally {
+        this._rerunning = false;
+        if (chatId === this._chatId) {
+          const message = this._error;
+          await this.load({ quiet: true });
+          if (message && !this._error) this._error = message;
+          this.render();
+        }
+      }
+    }
+
+    renderCollapseButton(data, collapsed) {
       return el(
         "button",
         {
@@ -545,6 +606,7 @@
       if (!slot) return;
       slot.innerHTML = "";
       if (this._error) slot.append(this.message("error", this._error));
+      else if (this._rerunning) slot.append(this.message("note", "Rerunning the intimacy tracker…"));
       else if (this._saving) slot.append(this.message("note", "Saving…"));
     }
 
@@ -816,12 +878,41 @@
             : el("input", { type: "text", maxLength: 60, value: row.name, "aria-label": "Clothing item", on: { input: () => this.markDirty(), change: (event) => { row.name = event.target.value; row.overlayItem = null; save(); } } }),
           state,
           row.fromOutfit
-            ? el("span")
+            ? el("button", {
+                type: "button",
+                class: "icon-button",
+                html: ICONS.eyeOff,
+                "aria-label": `${row.name} isn't worn`,
+                title: "Not worn: hide this piece. Use it when the outfit names something by mistake.",
+                on: { click: () => this.setPerson(person, { dropped: [...(person.dropped ?? []), row.name] }) },
+              })
             : el("button", { type: "button", class: "icon-button", html: ICONS.remove, "aria-label": `Remove ${row.name}`, on: { click: () => { rows.splice(index, 1); save(); } } }),
           el("input", { type: "text", class: "wide", maxLength: 60, value: row.where, placeholder: "Where it is (optional)", "aria-label": `Where ${row.name} is`, disabled: row.state === "on", on: { input: () => this.markDirty(), change: (event) => { row.where = event.target.value; save(); } } }),
         ));
       });
       wrap.append(list);
+      const dropped = person.dropped ?? [];
+      if (dropped.length) {
+        const hidden = el("div", { class: "chips" }, el("span", { class: "muted small", text: "Not worn:" }));
+        for (const item of dropped) {
+          hidden.append(
+            el(
+              "span",
+              { class: "chip plain" },
+              el("span", { text: item }),
+              el("button", {
+                type: "button",
+                class: "text-button",
+                text: "Show",
+                "aria-label": `Show ${item} again`,
+                title: "Put this piece back in the list",
+                on: { click: () => this.setPerson(person, { dropped: dropped.filter((other) => other !== item) }) },
+              }),
+            ),
+          );
+        }
+        wrap.append(hidden);
+      }
       const addId = `clothing:${person.key}`;
       const draft = (this._drafts.overlay[person.key] ??= { item: "", state: "off", where: "" });
       const item = el("input", { type: "text", placeholder: "Item", maxLength: 60, value: draft.item, "aria-label": "New clothing item", on: { input: (event) => { draft.item = event.target.value; this.markDirty(); } } });
@@ -841,7 +932,7 @@
         this.addToggle(addId, "Add item", el("div", { class: "box", "data-add": addId }, item, stateSelect, where, this.formButtons("Add", addItem, () => this.closeAdd(addId)))),
       );
       if (person.outfit) wrap.append(el("p", { class: "note", text: `Outfit from the ${person.outfit.source}: ${person.outfit.text}` }));
-      wrap.append(el("p", { class: "note", text: "The list comes from the outfit in the Persona or Character Tracker. Changes here sit on top of it; to change the outfit itself, edit it there. A piece you add stays until you remove it or set it back on." }));
+      wrap.append(el("p", { class: "note", text: "The list comes from the outfit in the Persona or Character Tracker. Changes here sit on top of it; to change the outfit itself, edit it there. A piece you add stays until you remove it or set it back on. The crossed-out eye hides a piece the outfit names by mistake; it stays hidden until that tracker drops it." }));
       return wrap;
     }
 
