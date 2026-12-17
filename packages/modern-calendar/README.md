@@ -34,14 +34,14 @@ Stories here never name a year. The calendar shows a date as a weekday with mont
 
 Story time passes with every reply. The calendar agent estimates how long the newest messages took in the story, and the calendar moves the time on by that much:
 
-- A few lines of talk move the clock a few minutes. A meal moves it about an hour, and a night's sleep moves it to the morning.
+- The agent judges the time from what happens in the reply, even when no time is named. A short exchange moves the clock about 2 minutes; a longer conversation, an errand or a run around the block, more. A meal moves it about an hour, and a night's sleep moves it to the morning.
 - A jump the story states, such as "an hour later" or "a week later", moves it that far.
 - Past midnight, the date or weekday turns over.
 - A time written as a word, such as "evening", stays a word until the part of the day changes. Then it reads "night", "morning" and so on. A clock time such as "18:40" counts on in minutes.
 - When the chat names a date, weekday or time, the calendar uses it. It never moves the clock backwards: an earlier time within three hours is ignored, and one further back counts as the next day.
 - **Lock** the time to hold it where it is.
 
-Swiping or deleting a reply takes its time away too. Setting the time yourself in the panel takes your value as written.
+Swiping or deleting a reply takes its time away too. Running the calendar again on the same reply, with the rerun button for example, redoes that reply from the turn before it, so the time doesn't add up twice. Setting the time yourself in the panel takes your value as written.
 
 The calendar also keeps a running count of story minutes for the whole story. Other trackers, such as Modern Intimacy Tracker, read it to tell how long ago something happened, even when the story has no date.
 

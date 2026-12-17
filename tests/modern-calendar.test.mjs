@@ -22,6 +22,7 @@ import {
   daysBetween,
   timeSortKey,
   weekdayOf,
+  withoutCurrentReply,
   yearlyInfo,
 } from "../packages/modern-calendar/core.mjs";
 import { worldStateActive } from "../packages/modern-calendar/server.mjs";
@@ -372,6 +373,28 @@ test("a swipe keeps its own count; deleting a reply brings the earlier one back"
   assert.equal(resolveCalendar(document, "c1", swiped).clock.storyMinutes, 15);
   assert.equal(resolveCalendar(document, "c1", second).clock.storyMinutes, 70);
   assert.equal(resolveCalendar(document, "c1", first).clock.storyMinutes, 10);
+  assert.equal(resolveCalendar(document, "c1", first).clock.time, "18:10");
+});
+
+test("rerunning the calendar on the same reply redoes it instead of adding more time", () => {
+  let document = authorClock({ date: "2025-03-07", time: "18:00" });
+  const first = [msg("a1", "assistant")];
+  document = applyAgentChanges(document, "c1", first, { elapsed: 10 }, { aliases, makeId }).document;
+  const second = [...first, msg("u2", "user"), msg("a2", "assistant")];
+  document = applyAgentChanges(document, "c1", second, { elapsed: 2 }, { aliases, makeId }).document;
+  for (const elapsed of [5, 2, 2]) {
+    document = applyAgentChanges(document, "c1", second, { elapsed }, { aliases, makeId }).document;
+  }
+  const { clock } = resolveCalendar(document, "c1", second);
+  assert.equal(clock.time, "18:12");
+  assert.equal(clock.storyMinutes, 12);
+  // The agent is shown the clock from before this reply, and the reply's own entries are gone from its view.
+  document = applyAgentChanges(document, "c1", second, { elapsed: 2, add: [{ title: "Dinner", day: "Saturday" }] }, { aliases, makeId }).document;
+  const before = resolveCalendar(withoutCurrentReply(document, "c1", second), "c1", second);
+  assert.equal(before.clock.time, "18:10");
+  assert.equal(before.entries.length, 0);
+  document = applyAgentChanges(document, "c1", second, { elapsed: 2 }, { aliases, makeId }).document;
+  assert.equal(resolveCalendar(document, "c1", second).entries.length, 0);
   assert.equal(resolveCalendar(document, "c1", first).clock.time, "18:10");
 });
 

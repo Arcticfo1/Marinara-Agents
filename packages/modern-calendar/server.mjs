@@ -5,6 +5,7 @@ import {
   SCHEMA_VERSION,
   agentContext,
   applyAgentChanges,
+  withoutCurrentReply,
   applyUserAction,
   clockIsEmpty,
   emptyDocument,
@@ -268,7 +269,9 @@ function createRepository(runtime) {
   }
 
   async function agentInput(chatId) {
-    const { chat, resolved } = await snapshot(chatId);
+    // The agent sees the calendar from before the newest reply, so a rerun judges that reply afresh.
+    const { chat, messages, stored } = await snapshot(chatId);
+    const resolved = resolveCalendar(withoutCurrentReply(stored.data, chat.id, messages), chat.id, messages);
     const [people, worldState] = await Promise.all([peopleOf(chat), worldStateOf(chat.id)]);
     return agentContext(resolved, { people, worldState });
   }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — 2026-12-17
+
+- Running the calendar again on the same reply no longer adds more time. The rerun button, rerunning agents, or anything else that runs the calendar twice on one reply now redoes that reply's changes from the turn before it, so the clock, places and entries come out the same as one run would give. Swiping to a new reply or deleting one already worked this way.
+- The agent now judges each reply's time from what happens in it, even when no time is named: about 2 minutes for a short exchange, longer for a long conversation, an errand or a run around the block. For a calendar agent added before this version, reset its prompt to the default to get the new estimate.
+
 ## 0.4.0 — 2026-12-17
 
 - Dates no longer use a year. The panel, the week view and the prompt show "Friday 12/11", and the agent reads and writes dates as month and day. The year in the date picker sets which weekday the day falls on, and nothing else. A year in the chat or in World State is ignored.

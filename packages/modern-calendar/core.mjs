@@ -344,6 +344,32 @@ function liveVersion(versions, chatId, index) {
   return null;
 }
 
+/**
+ * The calendar as it stood before the newest reply: every version that reply already wrote is dropped. The agent
+ * starts from this, so running it again on the same reply redoes that reply instead of adding to it.
+ */
+export function withoutCurrentReply(data, chatId, messages) {
+  const document = readDocumentData(data);
+  const source = currentSource(chatId, messages);
+  if (!source) return document;
+  const own = (version) => {
+    const other = normalizeSource(version?.source);
+    return other !== null && other.chatId === source.chatId && other.messageId === source.messageId && other.swipe === source.swipe;
+  };
+  for (const [id, stored] of Object.entries(document.entries)) {
+    if (!isRecord(stored) || !Array.isArray(stored.versions)) continue;
+    const versions = stored.versions.filter((version) => !own(version));
+    if (versions.length === 0) delete document.entries[id];
+    else if (versions.length !== stored.versions.length) document.entries[id] = { ...stored, versions };
+  }
+  if (Array.isArray(document.clocks[chatId])) {
+    const versions = document.clocks[chatId].filter((version) => !own(version));
+    if (versions.length === 0) delete document.clocks[chatId];
+    else document.clocks[chatId] = versions;
+  }
+  return document;
+}
+
 /** The calendar as one chat sees it: its clock, and every entry's live version. */
 export function resolveCalendar(data, chatId, messages) {
   const document = readDocumentData(data);
@@ -693,7 +719,8 @@ export function applyUserAction(data, chatId, messages, action, { now = new Date
 export function applyAgentChanges(data, chatId, messages, changes, { aliases = {}, now = new Date().toISOString(), makeId = newEntryId } = {}) {
   if (!isRecord(changes)) fail("The calendar result must be a JSON object.", { code: "invalid_agent_result", statusCode: 502 });
   const source = currentSource(chatId, messages);
-  const document = pruneDocument(data, chatId, messages);
+  // A rerun on the same reply starts again from the turn before it.
+  const document = pruneDocument(withoutCurrentReply(data, chatId, messages), chatId, messages);
   const summary = { added: 0, updated: 0, removed: 0, clock: false, changedFields: [], elapsed: 0, skippedLocked: 0, rejected: 0 };
   if (!source) return { document, summary };
   const resolved = resolveCalendar(document, chatId, messages);
