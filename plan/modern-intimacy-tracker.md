@@ -162,6 +162,7 @@ How it stays in step:
 - Times come from Modern Calendar's per-chat story clock. Drift, refractory and fatigue recovery all run on the story time that passes between replies.
 - Without the calendar, the tracker uses World State's date and time if the chat has them.
 - Otherwise it counts each reply as a few minutes, and last intimate keeps the text the agent gives.
+- **Running story clock (0.1.14, waiting on the calendar).** "How long ago" needs a date with a year, which many stories never name. The calendar is the right owner of a running clock, so the intimacy tracker now reads an optional `storyMinutes` from each calendar clock version and uses it for "ago", for time passing between replies, and for typed entries such as "3 days ago". Until the calendar writes it, nothing changes. The contract is in [modern-calendar-running-clock.md](modern-calendar-running-clock.md).
 
 ## Custom fields
 

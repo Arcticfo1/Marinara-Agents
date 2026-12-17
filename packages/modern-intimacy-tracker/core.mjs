@@ -269,23 +269,56 @@ export function dayNumber(text) {
   return Math.floor(date.getTime() / 86_400_000);
 }
 
-/** A story clock reading: absolute minutes when the date is known, the time of day, and a label for display. */
+/**
+ * A story clock reading: absolute minutes when the date is known, the time of day, a label for display, and `run`: the
+ * calendar's running story clock (minutes since its start, never decreasing), when the calendar provides one. `run`
+ * lets "how long ago" work without a dated calendar.
+ */
 export function clockFrom(input) {
   if (!isRecord(input)) return null;
   const day = dayNumber(input.date);
   const tod = timeOfDay(input.time);
   const label = clean([clean(input.label ?? input.date, 40), clean(input.time, 30)].filter(Boolean).join(", "), LIMITS.clockLabel);
-  if (day === null && tod === null && !label) return null;
-  return { abs: day === null ? null : day * 1440 + (tod ?? 720), tod, label };
+  const run = finite(input.storyMinutes) && input.storyMinutes >= 0 ? input.storyMinutes : null;
+  if (day === null && tod === null && !label && run === null) return null;
+  return { abs: day === null ? null : day * 1440 + (tod ?? 720), tod, label, ...(run === null ? {} : { run }) };
+}
+
+const RELATIVE_UNITS = { minute: 1, min: 1, hour: 60, hr: 60, day: 1440, week: 10080, month: 43200, year: 525600 };
+const NUMBER_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, few: 3, several: 4, couple: 2 };
+
+/** Story minutes in "3 days ago", "a week ago", "yesterday"; null when the text isn't a time ago. */
+export function minutesAgo(text) {
+  const value = clean(text, 60).toLowerCase();
+  if (value === "yesterday" || value === "last night") return 1440;
+  const match = /^(?:about |around )?(\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|(?:a )?few|several|(?:a )?couple(?: of)?) (minute|min|hour|hr|day|week|month|year)s? ago$/u.exec(value);
+  if (!match) return null;
+  const word = match[1].replace(/^a /u, "").replace(/ of$/u, "");
+  const count = Number.isFinite(Number(word)) ? Number(word) : NUMBER_WORDS[word === "" ? "a" : word] ?? NUMBER_WORDS[match[1]];
+  return count ? Math.round(count * RELATIVE_UNITS[match[2]]) : null;
+}
+
+/** The reading `minutes` before `now`, on every scale `now` has. Its label says what it was counted from. */
+export function clockBefore(now, minutes, text) {
+  const tod = now?.tod != null ? (((now.tod - minutes) % 1440) + 1440) % 1440 : null;
+  const label = clean(now?.label ? `${text} as of ${now.label}` : text, LIMITS.clockLabel);
+  return {
+    abs: now?.abs != null ? now.abs - minutes : null,
+    tod,
+    label,
+    ...(now?.run != null ? { run: Math.max(0, now.run - minutes) } : {}),
+  };
 }
 
 /**
  * A story time the author typed, such as "Friday, 11 pm", "2025-03-07, 22:10" or "7 Mar 2025 evening". The text is
  * kept as the label; a date with a year and a time of day are read from it when they are there.
  */
-export function clockFromText(text) {
+export function clockFromText(text, now = null) {
   const label = clean(text, LIMITS.clockLabel);
   if (!label) return null;
+  const ago = minutesAgo(label);
+  if (ago !== null) return clockBefore(now, ago, label);
   const parts = label.split(",").map((part) => part.trim());
   const day = dayNumber(label);
   const tod = parts.length > 1 ? timeOfDay(parts.at(-1)) ?? timeOfDay(label) : timeOfDay(label);
@@ -297,16 +330,25 @@ function normalizeClock(raw) {
   const abs = finite(raw.abs) ? raw.abs : null;
   const tod = finite(raw.tod) ? clamp(Math.round(raw.tod), 0, 1439) : null;
   const label = clean(raw.label, LIMITS.clockLabel);
-  return abs === null && tod === null && !label ? null : { abs, tod, label };
+  const run = finite(raw.run) && raw.run >= 0 ? raw.run : null;
+  return abs === null && tod === null && !label && run === null ? null : { abs, tod, label, ...(run === null ? {} : { run }) };
 }
 
 /** Story minutes between two readings. A reply that didn't move the clock still counts a couple of minutes. */
 export function elapsedMinutes(previous, next) {
   let minutes = null;
   if (previous?.abs != null && next?.abs != null) minutes = next.abs - previous.abs;
+  else if (previous?.run != null && next?.run != null) minutes = next.run - previous.run;
   else if (previous?.tod != null && next?.tod != null) minutes = (next.tod - previous.tod + 1440) % 1440;
   if (minutes === null) return previous || next ? REPLY_MINUTES : NO_CLOCK_MINUTES;
   return clamp(Math.max(minutes, REPLY_MINUTES), 0, MAX_ELAPSED);
+}
+
+/** Story minutes from `then` to `now`: by date when both have one, else by the calendar's running clock; null otherwise. */
+export function minutesSince(then, now) {
+  if (then?.abs != null && now?.abs != null) return now.abs - then.abs;
+  if (then?.run != null && now?.run != null) return now.run - then.run;
+  return null;
 }
 
 /** "just now", "40 min ago", "5 hours ago", "3 days ago". */
@@ -874,7 +916,7 @@ export function resolveShared(globalData, scopeData, chatId, messages, { exclude
  * Apply supply and last-intimate changes to a shared document. `source` is the reply for agent changes, null for
  * the author's own edits. Returns the new document data.
  */
-export function applySharedChanges(data, chatId, messages, changes, { source = null, scope = null, now = new Date().toISOString(), makeId = () => newId("s") } = {}) {
+export function applySharedChanges(data, chatId, messages, changes, { source = null, scope = null, now = new Date().toISOString(), clock = null, makeId = () => newId("s") } = {}) {
   const document = readShared(data);
   document.supplies = dropSource(pruneVersions(document.supplies, chatId, messages), source);
   document.intimate = dropSource(pruneVersions(document.intimate, chatId, messages), source);
@@ -917,7 +959,7 @@ export function applySharedChanges(data, chatId, messages, changes, { source = n
       ? Object.fromEntries(Object.entries(entry.names).filter(([key]) => isPersonKey(key)).map(([key, name]) => [key, clean(name, LIMITS.name)]).filter(([, name]) => name))
       : {};
     document.intimate[entry.key] = pushVersion(document.intimate[entry.key], stamp({
-      clock: typeof entry.when === "string" ? clockFromText(entry.when) : normalizeClock(entry.clock),
+      clock: typeof entry.when === "string" ? clockFromText(entry.when, clock) : normalizeClock(entry.clock),
       chatId,
       scope,
       names,
@@ -1553,7 +1595,8 @@ function intimateLine(entry, stateNames, now, scope) {
   const names = { ...entry.names, ...stateNames };
   const when = entry.clock?.label || "date unknown";
   const sameStory = entry.scope && entry.scope === scope;
-  const ago = sameStory && entry.clock?.abs != null && now?.abs != null ? agoLabel(now.abs - entry.clock.abs) : "";
+  const since = sameStory ? minutesSince(entry.clock, now) : null;
+  const ago = since === null ? "" : agoLabel(since);
   return `${nameList(entry.people, names)}: ${when}${ago ? ` (${ago})` : ""}`;
 }
 
@@ -1561,6 +1604,7 @@ function intimateLine(entry, stateNames, now, scope) {
 function sameOrLater(later, earlier) {
   if (!later || !earlier) return false;
   if (later.abs != null && earlier.abs != null) return later.abs >= earlier.abs;
+  if (later.run != null && earlier.run != null) return later.run >= earlier.run;
   return Boolean(later.label) && later.label === earlier.label;
 }
 
@@ -1708,8 +1752,10 @@ export function calendarClock(calendarData, chatId, messages) {
   const date = typeof version.date === "string" && ISO_DATE.test(version.date) ? version.date : null;
   const day = clean(version.day, 20);
   const time = clean(version.time, 40);
-  if (!date && !time) return null;
-  return { date, label: date ? formatIso(date) : day, time };
+  // The calendar's running story clock, when it keeps one: minutes since its start, never decreasing, story-wide.
+  const storyMinutes = finite(version.storyMinutes) && version.storyMinutes >= 0 ? version.storyMinutes : null;
+  if (!date && !time && storyMinutes === null) return null;
+  return { date, label: date ? formatIso(date) : day, time, ...(storyMinutes === null ? {} : { storyMinutes }) };
 }
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

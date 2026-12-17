@@ -11,6 +11,7 @@ import {
   anchorEdits,
   agentContext,
   agoLabel,
+  minutesSince,
   applyAgentResult,
   applyChatAction,
   applyGlobalSettings,
@@ -457,7 +458,7 @@ function createRepository(runtime) {
       intimate: collapseIntimate(shared.resolved.intimate).map((entry) => ({
         ...entry,
         names: entry.people.map((key) => names[key] ?? state.people[key]?.name ?? entry.names[key] ?? shared.resolved.profiles[key]?.name ?? "Someone from another chat"),
-        ago: entry.scope === shared.scope && entry.clock?.abs != null && now?.abs != null ? agoLabel(now.abs - entry.clock.abs) : "",
+        ago: entry.scope === shared.scope && minutesSince(entry.clock, now) !== null ? agoLabel(minutesSince(entry.clock, now)) : "",
       })),
     };
   }
@@ -498,7 +499,9 @@ function createRepository(runtime) {
       const changes = type === "supplies"
         ? { supplies: { add: action.add ?? [], update: action.update ?? [], remove: action.remove ?? [], lock: action.lock ?? [] } }
         : { intimate: { set: action.set ?? [], remove: action.remove ?? [] } };
-      await writeShared(chat, messages, changes, { source: null });
+      // A typed "3 days ago" is counted back from the story time now.
+      const clock = type === "intimate" ? await storyClock(chat, messages) : null;
+      await writeShared(chat, messages, changes, { source: null, clock });
     } else {
       throw new IntimacyError("Unknown change.", { code: "unknown_action" });
     }

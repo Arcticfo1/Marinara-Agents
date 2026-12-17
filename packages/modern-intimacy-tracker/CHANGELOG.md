@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.14 — 2026-12-16
+
+- Ready for a running story clock from Modern Calendar. When the calendar's clock includes a story-minute count, last intimate shows "3 days ago" without a dated calendar, and time between replies counts by it. The calendar doesn't write it yet, so nothing changes until it does.
+- Last intimate can be typed as a time ago, such as "3 days ago", "a week ago" or "yesterday", counted back from the story time now.
+
 ## 0.1.13 — 2026-12-16
 
 - Fixed clothing set to **on** not sticking. An item added as on is now created and stays in the list. A piece the outfit lists as removed can be put back on, and that holds until the story takes it off again; the prompt says it's back on.

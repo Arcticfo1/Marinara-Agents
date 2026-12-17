@@ -11,6 +11,7 @@ import {
   applySharedChanges,
   arousalStage,
   calendarClock,
+  clockBefore,
   changePoints,
   clockFrom,
   clockFromText,
@@ -28,6 +29,8 @@ import {
   reconcileOverlay,
   releaseFatigue,
   roundFactor,
+  minutesAgo,
+  minutesSince,
   passTime,
   replayEdits,
   responsivenessAt,
@@ -1023,4 +1026,60 @@ test("the author can add a piece that is on, and put a piece back on that the ou
     { resolve },
   );
   assert.deepEqual(ignored.state.people[AVA].overlay, edited.people[AVA].overlay);
+});
+
+test("the calendar's running story clock gives time passed and 'ago' without a dated calendar", () => {
+  const calendar = {
+    clocks: {
+      c1: [
+        { day: "Friday", time: "11 pm", storyMinutes: 5000, source: null },
+        { day: "Saturday", time: "8 am", storyMinutes: 5540, source: { chatId: "c1", messageId: "a2", swipe: 0 } },
+      ],
+    },
+  };
+  const friday = clockFrom(calendarClock(calendar, "c1", [msg("a2", "assistant", 1)]));
+  const saturday = clockFrom(calendarClock(calendar, "c1", [msg("a2", "assistant", 0)]));
+  assert.deepEqual(friday, { abs: null, tod: 1380, label: "Friday, 11 pm", run: 5000 });
+  assert.equal(elapsedMinutes(friday, saturday), 540);
+  assert.equal(minutesSince(friday, saturday), 540);
+  assert.equal(minutesSince({ abs: null, tod: 1380, label: "Friday, 11 pm" }, saturday), null);
+
+  // A calendar without the field changes nothing.
+  assert.equal(
+    clockFrom(calendarClock({ clocks: { c1: [{ day: "Friday", time: "11 pm", source: null }] } }, "c1", [])).run,
+    undefined,
+  );
+
+  const intimate = [
+    { key: `pair:${KEN}|${AVA}`, people: [AVA, KEN], clock: { ...friday, run: 5540 - 3 * 1440 }, scope: "group:g" },
+  ];
+  const block = promptBlock(
+    stateWith({ [AVA]: { bar: 30, stage: 1 }, [KEN]: { bar: 10, stage: 0 } }, { clock: saturday }),
+    {
+      intimate,
+      scope: "group:g",
+    },
+  );
+  assert.match(block, /Ava and Ken: Friday, 11 pm \(3 days ago\)/);
+});
+
+test("a typed time ago is counted back from the story time now", () => {
+  assert.equal(minutesAgo("3 days ago"), 4320);
+  assert.equal(minutesAgo("a week ago"), 10080);
+  assert.equal(minutesAgo("about 2 hours ago"), 120);
+  assert.equal(minutesAgo("a couple of weeks ago"), 20160);
+  assert.equal(minutesAgo("yesterday"), 1440);
+  assert.equal(minutesAgo("Friday, 11 pm"), null);
+  const now = { abs: 100000, tod: 480, label: "Sat 8 Mar 2025, 08:00", run: 9000 };
+  assert.deepEqual(clockBefore(now, 600, "10 hours ago"), {
+    abs: 99400,
+    tod: 1320,
+    label: "10 hours ago as of Sat 8 Mar 2025, 08:00",
+    run: 8400,
+  });
+  assert.deepEqual(clockFromText("3 days ago", { abs: null, tod: 480, label: "Saturday, 8 am" }), {
+    abs: null,
+    tod: 480,
+    label: "3 days ago as of Saturday, 8 am",
+  });
 });

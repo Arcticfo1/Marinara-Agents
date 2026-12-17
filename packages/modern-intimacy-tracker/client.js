@@ -1194,7 +1194,7 @@
         const label = entry.names.join(" & ");
         const keys = [entry.key, ...(entry.absorbed ?? [])];
         if (this._intimateEdit === entry.key) {
-          const input = el("input", { type: "text", maxLength: 80, value: entry.clock?.label ?? "", placeholder: "Story time, such as Friday, 11 pm", "aria-label": `When ${label} were last intimate`, on: { input: () => this.markDirty() } });
+          const input = el("input", { type: "text", maxLength: 80, value: entry.clock?.label ?? "", placeholder: "Friday, 11 pm, or 3 days ago", "aria-label": `When ${label} were last intimate`, on: { input: () => this.markDirty() } });
           const save = () => {
             const when = input.value.trim();
             if (!when) return;
@@ -1290,7 +1290,7 @@
           }),
         ),
       );
-      const when = el("input", { type: "text", maxLength: 80, value: draft.when, placeholder: "Story time, such as Friday, 11 pm", "aria-label": "When they were last intimate", on: { input: (event) => { draft.when = event.target.value; this.markDirty(); } } });
+      const when = el("input", { type: "text", maxLength: 80, value: draft.when, placeholder: "Friday, 11 pm, or 3 days ago", "aria-label": "When they were last intimate", on: { input: (event) => { draft.when = event.target.value; this.markDirty(); } } });
       const add = () => {
         const chosen = draft.people.filter((key) => people.some((person) => person.key === key));
         const text = draft.when.trim();

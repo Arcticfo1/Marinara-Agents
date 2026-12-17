@@ -134,11 +134,15 @@ If the outfit names something that isn't worn, such as an item the other tracker
 
 **Supplies** lists things kept for intimacy, with how many and who has them or where they are. The tracker adds and uses them up during scenes, and you can edit, lock or delete them.
 
-**Last intimate** records when each pair, and each person, was last intimate. It's shown as the story time, and as "3 days ago" within the same story when the calendar gives a full date. A person's own entry is shown only when it's later than every pair they're in, so one scene between two people shows once, as the pair.
+**Last intimate** records when each pair, and each person, was last intimate. It's shown as the story time, and as "3 days ago" within the same story when the calendar gives a full date, or keeps a running story clock (see below). A person's own entry is shown only when it's later than every pair they're in, so one scene between two people shows once, as the pair.
 
-To fix a time, click **Edit** on the entry and type the story time, such as "Friday, 11 pm" or "2025-03-07, 22:10". To start a story with a couple who already have a history, click **Add last intimate**: pick one person, or two or more for each pair among them, type when, and click **Add**.
+To fix a time, click **Edit** on the entry and type the story time, such as "Friday, 11 pm" or "2025-03-07, 22:10", or how long ago it was, such as "3 days ago", "a week ago" or "yesterday". A time ago is counted back from the story time now. To start a story with a couple who already have a history, click **Add last intimate**: pick one person, or two or more for each pair among them, type when, and click **Add**.
 
 Both lists are shared by every chat. Turn on **Keep this story's supplies and last-intimate records separate** under **Settings** to give a story its own lists. Profiles and custom fields stay shared either way.
+
+### Story time without a date
+
+"3 days ago" needs to know how much story time has passed. A calendar with a full date gives that. Many stories never name a year, so the tracker also reads a running story clock from Modern Calendar: a count of story minutes that only moves forward. When the calendar keeps one, "ago" works with only a weekday and a time, and time between replies counts correctly for refractory, fatigue recovery and arousal drift. Modern Calendar doesn't keep this count yet; until it does, nothing changes.
 
 ## Custom fields
 
