@@ -206,6 +206,13 @@
       "bannerPath": "../store/banners/modern-calendar.webp",
       "bannerSmallPath": "../store/banners/modern-calendar-1200.webp"
     },
+    "modern-character-tracker": {
+      "section": "trackers",
+      "tagline": "Every character's outfit, pockets and private thoughts.",
+      "iconPath": "../store/icons/modern-character-tracker.webp",
+      "bannerPath": "../store/banners/modern-character-tracker.webp",
+      "bannerSmallPath": "../store/banners/modern-character-tracker-1200.webp"
+    },
     "modern-intimacy-tracker": {
       "section": "trackers",
       "tagline": "Position, clothes, arousal and supplies, scene by scene.",

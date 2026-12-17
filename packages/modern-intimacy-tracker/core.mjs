@@ -1767,6 +1767,40 @@ function formatIso(iso) {
   return `${WEEKDAY_SHORT[date.getUTCDay()]} ${month}/${day}`;
 }
 
+/**
+ * Modern Character Tracker's people for the reply on screen, as key → { name, here, outfit }. Its keys use the same
+ * "char:<id>" and "npc:<slug>" form as this tracker's. Empty when it has none.
+ */
+export function characterTrackerPeople(data, messages, { beforeNewestReply = false } = {}) {
+  // Both trackers run side by side after a reply, so an agent turn reads the state from before that reply, as it does
+  // the built-in tracker's. Otherwise the roster, and with it the agent's refs, could change between prepare and finalize.
+  let skip = null;
+  if (beforeNewestReply) {
+    for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+      if (messages[index]?.role === "assistant") {
+        skip = anchorKey(messages[index].id, messages[index].activeSwipeIndex);
+        break;
+      }
+    }
+  }
+  const { value } = resolveAnchored(data?.states, messages, { skip });
+  const off = isRecord(data?.settings?.off) ? data.settings.off : {};
+  const out = new Map();
+  for (const person of Array.isArray(value?.people) ? value.people : []) {
+    if (!isRecord(person) || typeof person.key !== "string" || person.key.startsWith("persona:") || !PERSON_KEY.test(person.key)) continue;
+    const kind = person.key.startsWith("npc:") ? "npc" : "card";
+    const outfitOff = Array.isArray(off[kind]) && off[kind].includes("outfit");
+    const row = (Array.isArray(person.rows) ? person.rows : []).find((entry) => isRecord(entry) && entry.id === "outfit");
+    const outfit = outfitOff ? "" : clean(row?.value, 600);
+    out.set(person.key, {
+      name: clean(person.name, LIMITS.name),
+      here: person.here !== false,
+      outfit: outfit && !/^not established\.?$/iu.test(outfit) ? outfit : "",
+    });
+  }
+  return out;
+}
+
 /** The persona tracker's rows for the reply on screen, as id → value. Empty when it has none. */
 export function personaRows(personaData, messages) {
   const { value } = resolveAnchored(personaData?.states, messages);

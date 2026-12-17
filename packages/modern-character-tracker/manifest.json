@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 2,
+  "capabilityApi": {
+    "major": 1,
+    "minor": 14
+  },
+  "builtAgainst": {
+    "engineVersion": "2.5.3",
+    "engineCommit": "743be3a04298f1286cf2120dda72fd12ec5badc5"
+  },
+  "id": "modern-character-tracker",
+  "name": "Modern Character Tracker",
+  "version": "0.1.0",
+  "description": "Keeps each character's outfit piece by piece, condition, sleep and meals, activity, belongings and private thoughts, with a wardrobe for each card and a memory of minor NPCs, and gives them to the model every turn. Pairs with the built-in Character Tracker. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
+  "engine": {
+    "min": "2.5.0",
+    "maxExclusive": "3.0.0"
+  },
+  "kind": [
+    "agent"
+  ],
+  "entrypoints": {
+    "agents": "agents.json",
+    "server": "server.mjs",
+    "client": "client.js"
+  },
+  "contributions": {
+    "slots": [
+      "roleplay-tracker",
+      "tracker-panel"
+    ]
+  },
+  "files": [
+    {
+      "path": "agents.json",
+      "sha256": "1015da07546a1a5ddbdbe214ebe2fca7fd976856006fb523af5ff242eddef016",
+      "bytes": 6651
+    },
+    {
+      "path": "server.mjs",
+      "sha256": "909efc6d0b9f0ef37106446df652b1d24a56629f23dfea381b8d3eea2009188d",
+      "bytes": 26231
+    },
+    {
+      "path": "core.mjs",
+      "sha256": "cfd8dd89714d031c5dab65eb8648a77be7a598733f536a7fe97a5ae30cbc6568",
+      "bytes": 35756
+    },
+    {
+      "path": "client.js",
+      "sha256": "5d213866bcbec57d63823c491f8acd2893fac48cb0d1ea5d737c81dcccebcb36",
+      "bytes": 72333
+    }
+  ],
+  "permissions": [
+    "agent-runtime",
+    "chat-read",
+    "prompt-context",
+    "routes",
+    "storage",
+    "ui"
+  ],
+  "restartRequired": true
+}

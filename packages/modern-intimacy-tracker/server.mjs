@@ -29,6 +29,7 @@ import {
   npcKey,
   peopleRefs,
   personaRows,
+  characterTrackerPeople,
   profileOf,
   promptBlock,
   replayEdits,
@@ -45,6 +46,7 @@ export { PACKAGE_ID, SCHEMA_VERSION };
 let active = false;
 const WRITE_ATTEMPTS = 4;
 const PERSONA_TRACKER_ID = "modern-persona-tracker";
+const CHARACTER_TRACKER_ID = "modern-character-tracker";
 const CALENDAR_ID = "modern-calendar";
 
 function assertActivationContext(context) {
@@ -222,6 +224,12 @@ function createRepository(runtime) {
     return data ? personaRows(data, messages) : {};
   }
 
+  /** Modern Character Tracker's people, when it is installed and has saved any for this chat. */
+  async function characterTrackerOutfits(chatId, messages) {
+    const data = await readForeign(CHARACTER_TRACKER_ID, `${CHARACTER_TRACKER_ID}:chat:${chatId}`);
+    return data ? characterTrackerPeople(data, messages, { beforeNewestReply: true }) : new Map();
+  }
+
   async function personaInfo(personaId) {
     if (typeof personaId !== "string" || !personaId) return null;
     const [record] = await resources.listPersonas([personaId]).catch(() => []);
@@ -272,27 +280,34 @@ function createRepository(runtime) {
     const characterIds = Array.isArray(chat.characterIds) ? chat.characterIds.filter((id) => typeof id === "string") : [];
     const contextNames = new Map((agentContextInput?.characters ?? []).map((character) => [character?.id, character?.name]));
     const info = await characterInfo(characterIds.filter((id) => !contextNames.has(id)));
+    // Modern Character Tracker keeps clothes piece by piece and comes first; the built-in tracker's outfit is the fallback.
+    const tracked = await characterTrackerOutfits(chat.id, messages);
+    const outfitFor = (key, entry) => {
+      const modern = tracked.get(key)?.outfit;
+      if (modern) return { outfit: modern, outfitSource: "Modern Character Tracker" };
+      return typeof entry?.outfit === "string" && entry.outfit.trim() ? { outfit: entry.outfit, outfitSource: "Character Tracker" } : {};
+    };
     for (const id of characterIds) {
       const entry = present.find((character) => character?.characterId === id);
+      const modern = tracked.get(`char:${id}`);
       roster.push({
         key: `char:${id}`,
         name: contextNames.get(id) || info.get(id)?.name || entry?.name || "Character",
         role: "character",
-        present: present.length === 0 || Boolean(entry),
-        ...(typeof entry?.outfit === "string" && entry.outfit.trim() ? { outfit: entry.outfit, outfitSource: "Character Tracker" } : {}),
+        present: present.length === 0 ? modern?.here ?? true : Boolean(entry),
+        ...outfitFor(`char:${id}`, entry),
       });
     }
     for (const entry of present) {
       if (!entry || characterIds.includes(entry.characterId) || typeof entry.name !== "string" || !entry.name.trim()) continue;
       const key = npcKey(entry.name);
       if (roster.some((person) => person.key === key)) continue;
-      roster.push({
-        key,
-        name: entry.name.trim(),
-        role: "npc",
-        present: true,
-        ...(typeof entry.outfit === "string" && entry.outfit.trim() ? { outfit: entry.outfit, outfitSource: "Character Tracker" } : {}),
-      });
+      roster.push({ key, name: entry.name.trim(), role: "npc", present: true, ...outfitFor(key, entry) });
+    }
+    // NPCs only Modern Character Tracker has in the scene, such as one it added before the built-in tracker saw them.
+    for (const [key, person] of tracked) {
+      if (!key.startsWith("npc:") || !person.here || roster.some((entry) => entry.key === key)) continue;
+      roster.push({ key, name: person.name || "Someone", role: "npc", present: true, ...outfitFor(key, null) });
     }
     return { roster, personaCondition: [rows.condition, rows.rest].filter(Boolean).join("; ") };
   }

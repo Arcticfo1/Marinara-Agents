@@ -635,8 +635,24 @@
         }
       ]
     },
+    "modern-character-tracker": {
+      "versions": [
+        {
+          "version": "0.1.0",
+          "date": "2026-12-17",
+          "notes": "First package version. Keeps each character's outfit in clothing slots, condition, sleep and food, activity, belongings and private thoughts, for card characters and NPCs, and gives them to the model every Roleplay turn.\n\n- Works alongside the built-in Character Tracker, which keeps who's present, mood, appearance and stats. The README has a lean prompt for it.\n- Thoughts go only to the speaking character when one of several characters answers.\n- A wardrobe for each character card, shared by every chat with that card.\n- The story remembers its NPCs' looks and last outfit, and reminds the model when one is named again.\n- Each reply and swipe keeps its own state. Rows and clothing slots can be locked per character; rows can be turned off for all card characters or all NPCs.",
+          "highlight": false
+        }
+      ]
+    },
     "modern-intimacy-tracker": {
       "versions": [
+        {
+          "version": "0.1.16",
+          "date": "2026-12-17",
+          "notes": "- Reads characters' and NPCs' outfits from Modern Character Tracker when it's installed, and falls back to the built-in Character Tracker. NPCs that only Modern Character Tracker has in the scene are included too.",
+          "highlight": false
+        },
         {
           "version": "0.1.15",
           "date": "2026-12-17",

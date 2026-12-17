@@ -1083,3 +1083,34 @@ test("a typed time ago is counted back from the story time now", () => {
     label: "3 days ago as of Saturday, 8 am",
   });
 });
+
+test("server: outfits come from Modern Character Tracker first, from before the newest reply", async () => {
+  const fake = fakeRuntime();
+  const person = (key, name, value, here = true) => ({ key, name, here, rows: [{ id: "outfit", value }] });
+  fake.documents.set("modern-character-tracker/modern-character-tracker:chat:c1", {
+    kind: "modern-character-tracker-state",
+    revision: 1,
+    data: {
+      settings: { off: { card: [], npc: [] } },
+      states: {
+        base: { people: [person("char:ken", "Ken", "Navy suit; brogues"), person("npc:dave", "Dave", "Hi-vis vest")] },
+        // Written on the newest reply while this tracker runs: an agent turn must not see it yet.
+        "a1:0": { people: [person("char:ken", "Ken", "Bathrobe")] },
+      },
+    },
+  });
+  await activate(fake.context);
+  const agent = { type: "modern-intimacy-tracker" };
+  const context = {
+    chatId: "c1",
+    chatMode: "roleplay",
+    characters: [{ id: "ken", name: "Ken" }],
+    gameState: { presentCharacters: [{ characterId: "ken", name: "Ken", outfit: "White shirt; grey trousers" }] },
+  };
+  const prepared = await fake.service.prepareContext({ agent, context });
+  assert.deepEqual(prepared.people.map((entry) => entry.name), ["Ava", "Ken", "Dave"]);
+  await fake.service.finalizeResult({ agent, context, result: { success: true, type: "context_injection", data: { text: "{}" } } });
+  const panel = (await fake.call("GET", "/chats/:chatId/state", { chatId: "c1" })).payload;
+  assert.deepEqual(panel.people.find((entry) => entry.key === "char:ken").outfit, { text: "Navy suit; brogues", source: "Modern Character Tracker" });
+  assert.equal(panel.people.find((entry) => entry.key === "npc:dave").outfit.text, "Hi-vis vest");
+});

@@ -1,0 +1,568 @@
+import {
+  BASE_ANCHOR,
+  CharacterStateError,
+  MEMORY_DOCUMENT_KIND,
+  PACKAGE_ID,
+  STATE_DOCUMENT_KIND,
+  STATE_SCHEMA_VERSION,
+  WARDROBE_DOCUMENT_KIND,
+  agentContext,
+  applyAgentResult,
+  buildRoster,
+  cardExcerpt,
+  cardKey,
+  currentAnchor,
+  emptyMemory,
+  emptyWardrobe,
+  findOutfit,
+  isPersonKey,
+  mentionedPeople,
+  mergeMemory,
+  normalizeMemory,
+  normalizePerson,
+  normalizeRows,
+  normalizeSettings,
+  normalizeWardrobe,
+  offRowsFor,
+  promptBlock,
+  resolveState,
+  safePath,
+  wearInRows,
+  withAgentRows,
+  writeState,
+} from "./core.mjs";
+
+export { PACKAGE_ID, STATE_SCHEMA_VERSION };
+
+let active = false;
+
+function assertActivationContext(context) {
+  if (context?.package?.id !== PACKAGE_ID) {
+    throw new Error(`Modern Character Tracker received the wrong package identity: ${String(context?.package?.id)}.`);
+  }
+  const api = context?.api;
+  const persistence = api?.runtime?.persistence;
+  const resources = api?.runtime?.resources;
+  if (
+    typeof api?.registerService !== "function" ||
+    typeof api?.registerPromptContext !== "function" ||
+    typeof api?.registerPrivilegedRoutes !== "function"
+  ) {
+    throw new Error("Modern Character Tracker needs the package service, prompt-context and route APIs.");
+  }
+  if (
+    typeof persistence?.getChat !== "function" ||
+    typeof persistence?.listMessages !== "function" ||
+    typeof persistence?.withChatLock !== "function" ||
+    typeof persistence?.documents?.getById !== "function" ||
+    typeof persistence?.documents?.create !== "function" ||
+    typeof persistence?.documents?.update !== "function" ||
+    typeof resources?.listCharacters !== "function" ||
+    typeof api?.runtime?.json?.parseJsonish !== "function"
+  ) {
+    throw new Error("Modern Character Tracker needs Marinara's package storage, chat and character APIs.");
+  }
+}
+
+function parseJsonObject(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  if (typeof value !== "string") return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** A character card is stored as JSON, flat or in the V2 `data` wrapper. */
+function cardFields(raw) {
+  const card = parseJsonObject(raw);
+  return card.data && typeof card.data === "object" && !Array.isArray(card.data) && !card.name ? card.data : card;
+}
+
+/** A picture as Marinara shows it: a same-origin path, plus the crop set in the editor. */
+function avatarOf(path, crop) {
+  const url = safePath(path);
+  if (!url) return null;
+  const value = typeof crop === "string" ? parseJsonObject(crop) : crop;
+  const numbers = (keys) => keys.every((key) => typeof value?.[key] === "number" && Number.isFinite(value[key]));
+  let safeCrop = null;
+  if (numbers(["srcX", "srcY", "srcWidth", "srcHeight"])) {
+    safeCrop = { srcX: value.srcX, srcY: value.srcY, srcWidth: value.srcWidth, srcHeight: value.srcHeight };
+  } else if (numbers(["zoom", "offsetX", "offsetY"])) {
+    safeCrop = { zoom: value.zoom, offsetX: value.offsetX, offsetY: value.offsetY, fullImage: value.fullImage === true };
+  }
+  return { url, crop: safeCrop };
+}
+
+function isActiveFor(chatMeta) {
+  return chatMeta?.enableAgents === true && Array.isArray(chatMeta.activeAgentIds) && chatMeta.activeAgentIds.includes(PACKAGE_ID);
+}
+
+function requireChatId(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(value)) {
+    throw new CharacterStateError("Chat id is not valid.", { code: "invalid_chat_id" });
+  }
+  return value;
+}
+
+const documentId = (chatId) => `${PACKAGE_ID}:chat:${chatId}`;
+const wardrobeDocumentId = (characterId) => `${PACKAGE_ID}:wardrobe:${characterId}`;
+const memoryDocumentId = (scope) => `${PACKAGE_ID}:memory:${scope}`;
+const chatCards = (chat) => (Array.isArray(chat?.characterIds) ? chat.characterIds.filter((id) => typeof id === "string" && id) : []);
+/** Related chats and branches of one story share a group id; a lone chat is its own story. */
+const storyScope = (chat) => (typeof chat?.groupId === "string" && chat.groupId ? `group:${chat.groupId}` : `chat:${chat.id}`);
+
+function newestOf(messages, role) {
+  for (let index = messages.length - 1; index >= 0; index -= 1) if (messages[index]?.role === role) return messages[index];
+  return null;
+}
+
+function createRepository(runtime) {
+  const { persistence, resources } = runtime;
+  const { documents } = persistence;
+
+  async function readKind(id, kind, empty) {
+    const document = await documents.getById(PACKAGE_ID, id);
+    if (!document) return { data: empty, revision: null };
+    if (document.kind !== kind) {
+      throw new CharacterStateError("Stored character state has the wrong kind.", { code: "corrupt_character_state", statusCode: 500 });
+    }
+    return { data: document.data ?? empty, revision: document.revision };
+  }
+
+  async function saveKind({ id, kind, name, description }, data, revision) {
+    const timestamp = new Date().toISOString();
+    const write = { id, packageId: PACKAGE_ID, name, description, data, updatedAt: timestamp };
+    const saved =
+      revision === null
+        ? await documents.create({ ...write, kind, createdAt: timestamp })
+        : await documents.update({ ...write, expectedRevision: revision });
+    if (!saved) {
+      throw new CharacterStateError("The character tracker changed at the same time. Try again.", {
+        code: "character_state_conflict",
+        statusCode: 409,
+      });
+    }
+  }
+
+  const readDocument = (chatId) =>
+    readKind(documentId(chatId), STATE_DOCUMENT_KIND, { schemaVersion: STATE_SCHEMA_VERSION, settings: normalizeSettings(), states: {} });
+  const saveDocument = (chatId, data, revision) =>
+    saveKind({ id: documentId(chatId), kind: STATE_DOCUMENT_KIND, name: chatId, description: "Modern Character Tracker people for one chat" }, data, revision);
+
+  /** A card's wardrobe. A stored one that no longer validates is shown empty rather than breaking the panel. */
+  async function readWardrobe(characterId) {
+    const stored = await readKind(wardrobeDocumentId(characterId), WARDROBE_DOCUMENT_KIND, emptyWardrobe());
+    try {
+      return { wardrobe: normalizeWardrobe(stored.data), revision: stored.revision };
+    } catch (error) {
+      runtime.logger?.warn?.(error, "Modern Character Tracker wardrobe for %s is invalid", characterId);
+      return { wardrobe: emptyWardrobe(), revision: stored.revision };
+    }
+  }
+
+  async function readWardrobes(characterIds) {
+    const entries = await Promise.all(characterIds.map(async (id) => [id, (await readWardrobe(id)).wardrobe]));
+    return new Map(entries);
+  }
+
+  async function readMemory(chat) {
+    const stored = await readKind(memoryDocumentId(storyScope(chat)), MEMORY_DOCUMENT_KIND, emptyMemory());
+    return { memory: normalizeMemory(stored.data), revision: stored.revision };
+  }
+
+  /** Change a story's remembered NPCs, reading again if another chat of the story saved first. */
+  async function changeMemory(chat, change) {
+    for (let attempt = 0; ; attempt += 1) {
+      const { memory, revision } = await readMemory(chat);
+      const next = change(memory);
+      if (!next) return memory;
+      try {
+        await saveKind(
+          { id: memoryDocumentId(storyScope(chat)), kind: MEMORY_DOCUMENT_KIND, name: storyScope(chat), description: "Modern Character Tracker remembered NPCs for one story" },
+          next,
+          revision,
+        );
+        return next;
+      } catch (error) {
+        if (!(error instanceof CharacterStateError) || error.statusCode !== 409 || attempt >= 2) throw error;
+      }
+    }
+  }
+
+  async function characterInfo(characterIds) {
+    const ids = characterIds.filter((id) => typeof id === "string" && id);
+    if (ids.length === 0) return new Map();
+    const [records, summaries] = await Promise.all([
+      resources.listCharacters(ids).catch(() => []),
+      typeof resources.listCharacterSummaries === "function" ? resources.listCharacterSummaries(ids).catch(() => []) : Promise.resolve([]),
+    ]);
+    const summaryById = new Map(summaries.map((summary) => [summary.id, summary]));
+    const info = new Map();
+    for (const id of ids) {
+      const record = records.find((entry) => entry.id === id);
+      const card = cardFields(record?.data);
+      const summary = summaryById.get(id);
+      const name = summary?.name || (typeof card.name === "string" && card.name.trim()) || "Character";
+      const extensions = card.extensions && typeof card.extensions === "object" ? card.extensions : {};
+      info.set(id, {
+        name,
+        avatar: avatarOf(summary?.avatarUrl ?? record?.avatarPath ?? card.avatar, summary?.avatarCrop ?? extensions.avatarCrop),
+        excerpt: cardExcerpt(card),
+      });
+    }
+    return info;
+  }
+
+  async function snapshot(chatId) {
+    const validChatId = requireChatId(chatId);
+    const chat = await persistence.getChat(validChatId);
+    if (!chat) throw new CharacterStateError("Chat not found.", { code: "chat_not_found", statusCode: 404 });
+    const [messages, stored] = await Promise.all([persistence.listMessages(validChatId), readDocument(validChatId)]);
+    let resolved;
+    try {
+      resolved = resolveState(stored.data, messages);
+    } catch (error) {
+      runtime.logger?.warn?.(error, "Modern Character Tracker state for %s is invalid", validChatId);
+      resolved = { anchor: null, people: [] };
+    }
+    return { chat, messages, stored, resolved, anchor: currentAnchor(messages), settings: normalizeSettings(stored.data?.settings) };
+  }
+
+  /**
+   * Who is in the scene now. The built-in Character Tracker's list on the newest reply wins when it ran on that reply;
+   * people this tracker brought in that it doesn't know yet are added. Without it, this tracker's own flags count.
+   */
+  async function presence(chat, messages, people) {
+    const cards = chatCards(chat);
+    const fallback = () => {
+      const keys = new Set(people.filter((person) => person.here).map((person) => person.key));
+      for (const id of cards) if (!people.some((person) => person.key === cardKey(id))) keys.add(cardKey(id));
+      return { keys, source: "tracker" };
+    };
+    const reply = newestOf(messages, "assistant");
+    if (!reply || typeof persistence.listGameStates !== "function") return fallback();
+    const states = await persistence.listGameStates(chat.id).catch(() => []);
+    const state = states.find((entry) => entry?.messageId === reply.id && (entry.swipeIndex ?? 0) === (reply.activeSwipeIndex ?? 0));
+    const ids = Array.isArray(state?.presentCharacterIds) ? state.presentCharacterIds : [];
+    if (ids.length === 0) return fallback();
+    const keys = new Set();
+    for (const id of ids) {
+      if (cards.includes(id)) keys.add(cardKey(id));
+      else {
+        const person = people.find((entry) => entry.kind === "npc" && entry.nativeId === id);
+        if (person) keys.add(person.key);
+      }
+    }
+    for (const person of people) if (person.here && person.kind === "npc" && !person.nativeId) keys.add(person.key);
+    return { keys, source: "built-in" };
+  }
+
+  /** The roster of an agent turn. Prepare and finalize build it the same way, so the refs match. */
+  async function agentTurn(snap, context) {
+    const ids = chatCards(snap.chat);
+    const contextNames = new Map((Array.isArray(context?.characters) ? context.characters : []).map((entry) => [entry?.id, entry?.name]));
+    const [info, { memory }, wardrobes] = await Promise.all([characterInfo(ids), readMemory(snap.chat), readWardrobes(ids)]);
+    const cards = ids.map((id) => ({ id, name: contextNames.get(id) || info.get(id)?.name }));
+    const native = Array.isArray(context?.gameState?.presentCharacters) ? context.gameState.presentCharacters : [];
+    const roster = buildRoster({ people: snap.resolved.people, cards, native, memory });
+    const cardText = new Map(ids.map((id) => [id, info.get(id)?.excerpt || ""]));
+    return { roster, memory, wardrobes, cardText };
+  }
+
+  async function prepareAgent(chatId, context) {
+    const snap = await snapshot(chatId);
+    const turn = await agentTurn(snap, context);
+    return agentContext(turn.roster, { settings: snap.settings, wardrobes: turn.wardrobes, cardText: turn.cardText });
+  }
+
+  async function applyAgent(chatId, result, context) {
+    const outcome = await persistence.withChatLock(chatId, async () => {
+      const snap = await snapshot(chatId);
+      const turn = await agentTurn(snap, context);
+      const applied = applyAgentResult(turn.roster, result, { settings: snap.settings, wardrobes: turn.wardrobes });
+      const before = JSON.stringify(snap.resolved.people);
+      if (JSON.stringify(applied.people) !== before || snap.resolved.anchor !== snap.anchor) {
+        // Saving on the new reply even without changes pins this swipe to the people it was written with.
+        await saveDocument(chatId, writeState(snap.stored.data, snap.anchor, applied.people, snap.messages), snap.stored.revision);
+      }
+      return { snap, applied };
+    });
+    if (outcome.applied.memory.length) {
+      await changeMemory(outcome.snap.chat, (memory) => mergeMemory(memory, outcome.applied.memory)).catch((error) => {
+        runtime.logger?.warn?.(error, "Modern Character Tracker could not update remembered NPCs");
+      });
+    }
+    return { changed: outcome.applied.changed, skippedLocked: outcome.applied.skippedLocked, anchor: outcome.snap.anchor };
+  }
+
+  async function panel(chatId) {
+    const snap = await snapshot(chatId);
+    const ids = chatCards(snap.chat);
+    const [info, { memory }, wardrobes, present] = await Promise.all([
+      characterInfo(ids),
+      readMemory(snap.chat),
+      readWardrobes(ids),
+      presence(snap.chat, snap.messages, snap.resolved.people),
+    ]);
+    const saved = new Map(snap.resolved.people.map((person) => [person.key, person]));
+    const remembered = new Map(memory.people.map((entry) => [entry.key, entry]));
+    const people = [];
+    for (const id of ids) {
+      const person = saved.get(cardKey(id));
+      people.push({
+        key: cardKey(id),
+        kind: "card",
+        characterId: id,
+        name: info.get(id)?.name || person?.name || "Character",
+        here: present.keys.has(cardKey(id)),
+        avatar: info.get(id)?.avatar ?? null,
+        rows: withAgentRows(person?.rows ?? [], offRowsFor(snap.settings, "card")),
+        wardrobe: wardrobes.get(id) ?? emptyWardrobe(),
+      });
+    }
+    for (const person of snap.resolved.people) {
+      if (person.kind !== "npc") continue;
+      const entry = remembered.get(person.key);
+      people.push({
+        key: person.key,
+        kind: "npc",
+        name: person.name,
+        here: present.keys.has(person.key),
+        avatar: avatarOf(person.avatarPath || entry?.avatarPath),
+        rows: withAgentRows(person.rows, offRowsFor(snap.settings, "npc")),
+        looks: entry?.looks ?? "",
+      });
+    }
+    const inChat = new Set(people.map((person) => person.key));
+    return {
+      chatId: snap.chat.id,
+      anchor: snap.anchor,
+      inherited: snap.resolved.anchor !== null && snap.resolved.anchor !== snap.anchor,
+      presence: present.source,
+      settings: snap.settings,
+      people,
+      remembered: memory.people.filter((entry) => !inChat.has(entry.key)).map(({ key, name, looks, outfit, lastSeen }) => ({ key, name, looks, outfit, lastSeen })),
+    };
+  }
+
+  /** Change one person's rows on the current reply, or take an NPC out of this chat. */
+  async function replacePerson(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const key = input?.key;
+    if (!isPersonKey(key)) throw new CharacterStateError("Character key is not valid.", { code: "invalid_key" });
+    const remove = input?.remove === true;
+    const rows = remove ? [] : normalizeRows(input?.rows);
+    await persistence.withChatLock(validChatId, async () => {
+      const snap = await snapshot(validChatId);
+      const cards = chatCards(snap.chat);
+      if (key.startsWith("char:") && !cards.includes(key.slice(5))) {
+        throw new CharacterStateError("That character isn't in this chat.", { code: "not_in_chat", statusCode: 404 });
+      }
+      let people = snap.resolved.people;
+      const existing = people.find((person) => person.key === key);
+      if (remove) {
+        if (key.startsWith("char:")) throw new CharacterStateError("Card characters can't be removed from their chat here.", { code: "not_removable" });
+        people = people.filter((person) => person.key !== key);
+      } else if (existing) {
+        people = people.map((person) => (person.key === key ? normalizePerson({ ...person, rows }) : person));
+      } else if (key.startsWith("char:")) {
+        people = [...people, normalizePerson({ key, name: typeof input?.name === "string" ? input.name : "", here: true, rows })];
+      } else throw new CharacterStateError("That character is no longer tracked here.", { code: "not_found", statusCode: 404 });
+      await saveDocument(validChatId, writeState(snap.stored.data, snap.anchor, people, snap.messages), snap.stored.revision);
+    });
+    return panel(validChatId);
+  }
+
+  async function replaceSettings(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const settings = normalizeSettings({ off: input?.off });
+    await persistence.withChatLock(validChatId, async () => {
+      const { stored } = await snapshot(validChatId);
+      await saveDocument(validChatId, { ...stored.data, schemaVersion: STATE_SCHEMA_VERSION, settings, states: stored.data?.states ?? {} }, stored.revision);
+    });
+    return panel(validChatId);
+  }
+
+  /** Replace a card character's wardrobe. It is shared by every chat with that card. */
+  async function replaceWardrobe(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const wardrobe = normalizeWardrobe(input?.wardrobe);
+    const chat = await persistence.getChat(validChatId);
+    if (!chat) throw new CharacterStateError("Chat not found.", { code: "chat_not_found", statusCode: 404 });
+    const characterId = input?.characterId;
+    if (typeof characterId !== "string" || !chatCards(chat).includes(characterId)) {
+      throw new CharacterStateError("That character isn't in this chat.", { code: "not_in_chat", statusCode: 404 });
+    }
+    const { revision } = await readWardrobe(characterId);
+    await saveKind(
+      { id: wardrobeDocumentId(characterId), kind: WARDROBE_DOCUMENT_KIND, name: characterId, description: "Modern Character Tracker wardrobe for one character" },
+      wardrobe,
+      revision,
+    );
+    return panel(validChatId);
+  }
+
+  /** Put a saved outfit on a card character, on the current reply. */
+  async function wear(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const key = input?.key;
+    if (typeof key !== "string" || !key.startsWith("char:") || !isPersonKey(key)) {
+      throw new CharacterStateError("Only card characters have a wardrobe.", { code: "invalid_key" });
+    }
+    await persistence.withChatLock(validChatId, async () => {
+      const snap = await snapshot(validChatId);
+      if (!chatCards(snap.chat).includes(key.slice(5))) throw new CharacterStateError("That character isn't in this chat.", { code: "not_in_chat", statusCode: 404 });
+      const { wardrobe } = await readWardrobe(key.slice(5));
+      const outfit = findOutfit(wardrobe, typeof input?.outfitId === "string" ? input.outfitId : "");
+      if (!outfit) throw new CharacterStateError("That saved outfit no longer exists.", { code: "outfit_not_found", statusCode: 404 });
+      const existing = snap.resolved.people.find((person) => person.key === key);
+      const person = normalizePerson({ ...(existing ?? { key, here: true }), rows: wearInRows(existing?.rows ?? [], outfit) });
+      const people = existing ? snap.resolved.people.map((entry) => (entry.key === key ? person : entry)) : [...snap.resolved.people, person];
+      await saveDocument(validChatId, writeState(snap.stored.data, snap.anchor, people, snap.messages), snap.stored.revision);
+    });
+    return panel(validChatId);
+  }
+
+  /** Edit or forget a remembered NPC of this chat's story. */
+  async function updateMemory(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const chat = await persistence.getChat(validChatId);
+    if (!chat) throw new CharacterStateError("Chat not found.", { code: "chat_not_found", statusCode: 404 });
+    const key = input?.key;
+    if (typeof key !== "string" || !key.startsWith("npc:") || !isPersonKey(key)) {
+      throw new CharacterStateError("Only NPCs are remembered.", { code: "invalid_key" });
+    }
+    await changeMemory(chat, (memory) => {
+      if (input?.forget === true) return { ...memory, people: memory.people.filter((entry) => entry.key !== key) };
+      const looks = typeof input?.looks === "string" ? input.looks.trim() : null;
+      if (looks === null) return null;
+      const people = memory.people.map((entry) => ({ ...entry }));
+      let entry = people.find((person) => person.key === key);
+      if (!entry) {
+        entry = { key, name: typeof input?.name === "string" ? input.name : "Someone", looks: "", outfit: "", nativeIds: [], lastSeen: new Date().toISOString() };
+        people.push(entry);
+      }
+      entry.looks = looks;
+      return normalizeMemory({ people });
+    });
+    return panel(validChatId);
+  }
+
+  async function promptFor(request) {
+    const snap = await snapshot(request.chatId);
+    const people = snap.resolved.people;
+    const [{ memory }, present] = await Promise.all([readMemory(snap.chat), presence(snap.chat, snap.messages, people)]);
+    const texts = [newestOf(snap.messages, "user")?.content, newestOf(snap.messages, "assistant")?.content];
+    const mentioned = mentionedPeople(memory, texts, present.keys);
+    return promptBlock({
+      people,
+      present: present.keys,
+      memory,
+      mentioned,
+      targetIds: request.targetCharacterIds,
+      cardCount: chatCards(snap.chat).length,
+      settings: snap.settings,
+      wrapFormat: request.wrapFormat,
+    });
+  }
+
+  return { snapshot, panel, prepareAgent, applyAgent, replacePerson, replaceSettings, replaceWardrobe, wear, updateMemory, promptFor };
+}
+
+function consumedResult(result, diagnostics) {
+  // The package saves the people itself; the Engine gets an empty injection so it applies nothing.
+  return { ...result, type: "context_injection", data: { text: "", diagnostics }, success: true, error: null };
+}
+
+function parseAgentText(result, parseJsonish) {
+  const text = typeof result?.data?.text === "string" ? result.data.text.trim() : "";
+  if (!text) return {};
+  try {
+    const parsed = parseJsonish(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    throw new CharacterStateError("The tracker reply was not valid JSON.", { code: "invalid_agent_result", statusCode: 502 });
+  }
+}
+
+function createAgentRuntime(repository, runtime) {
+  return Object.freeze({
+    async prepareContext({ agent, context }) {
+      if (agent?.type !== PACKAGE_ID || context?.chatMode !== "roleplay") return null;
+      return repository.prepareAgent(requireChatId(context.chatId), context);
+    },
+
+    async finalizeResult({ agent, context, result }) {
+      if (agent?.type !== PACKAGE_ID || !result?.success) return result;
+      if (context?.chatMode !== "roleplay") return consumedResult(result, { outcome: "wrong_mode" });
+      const parsed = parseAgentText(result, runtime.json.parseJsonish);
+      const applied = await repository.applyAgent(requireChatId(context.chatId), parsed, context);
+      return consumedResult(result, { outcome: "saved", ...applied });
+    },
+  });
+}
+
+function createPromptContributor(repository) {
+  return async (request) => {
+    if (request?.mode !== "roleplay" || !isActiveFor(parseJsonObject(request.chatMeta))) return null;
+    return repository.promptFor(request);
+  };
+}
+
+function sendFailure(context, reply, label, error) {
+  if (error instanceof CharacterStateError) {
+    if (error.statusCode >= 500) context.api.runtime.logger?.error?.(error, "Modern Character Tracker %s failed", label);
+    return reply.status(error.statusCode).send({ error: error.message, code: error.code });
+  }
+  context.api.runtime.logger?.error?.(error, "Modern Character Tracker %s failed", label);
+  return reply.status(500).send({ error: "Modern Character Tracker request failed.", code: "internal_error" });
+}
+
+export async function activate(context) {
+  assertActivationContext(context);
+  const runtime = context.api.runtime;
+  const repository = createRepository(runtime);
+  const releases = [];
+  const route = (label, handler) => async (request, reply) => {
+    try {
+      return reply.send(await handler(request?.params?.chatId, request?.body));
+    } catch (error) {
+      return sendFailure(context, reply, label, error);
+    }
+  };
+  try {
+    releases.push(context.api.registerService(`agent-runtime:${PACKAGE_ID}`, createAgentRuntime(repository, runtime)));
+    releases.push(context.api.registerPromptContext(createPromptContributor(repository)));
+    releases.push(
+      await context.api.registerPrivilegedRoutes(
+        async (routes) => {
+          routes.get("/chats/:chatId/state", route("read", (chatId) => repository.panel(chatId)));
+          routes.put("/chats/:chatId/person", route("row update", repository.replacePerson));
+          routes.put("/chats/:chatId/settings", route("settings update", repository.replaceSettings));
+          routes.put("/chats/:chatId/wardrobe", route("wardrobe update", repository.replaceWardrobe));
+          routes.post("/chats/:chatId/wear", route("outfit change", repository.wear));
+          routes.put("/chats/:chatId/memory", route("memory update", repository.updateMemory));
+        },
+        { prefix: `/api/${PACKAGE_ID}/v1` },
+      ),
+    );
+    active = true;
+  } catch (error) {
+    for (const release of releases.reverse()) await release();
+    throw error;
+  }
+  return async () => {
+    active = false;
+    for (const release of releases.reverse()) await release();
+  };
+}
+
+export async function selfCheck(context) {
+  assertActivationContext(context);
+  if (!active) throw new Error("Modern Character Tracker did not activate.");
+}
+
+export { BASE_ANCHOR };

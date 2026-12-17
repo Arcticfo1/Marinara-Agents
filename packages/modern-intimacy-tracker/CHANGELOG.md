@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.16 — 2026-12-17
+
+- Reads characters' and NPCs' outfits from Modern Character Tracker when it's installed, and falls back to the built-in Character Tracker. NPCs that only Modern Character Tracker has in the scene are included too.
+
 ## 0.1.15 — 2026-12-17
 
 - A story date from Modern Calendar shows without its year, such as "Fri 12/11", in the panel and in the prompt.

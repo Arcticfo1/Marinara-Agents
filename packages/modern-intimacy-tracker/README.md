@@ -12,7 +12,7 @@ It needs no other tracker. It works best with these Modern packages:
 
 - **Modern Persona Tracker**, for your persona's outfit;
 - **Modern Calendar**, for story time;
-- Marinara's **Character Tracker**, for the characters' outfits.
+- **Modern Character Tracker**, or else Marinara's **Character Tracker**, for the characters' outfits.
 
 ## Intimate mode
 
@@ -124,7 +124,7 @@ While intimate mode is on, the section shows the position:
 
 The tracker checks the position first on every reply. The box shows it as text; click the pencil to edit any part of it, or the lock to keep the tracker from changing it.
 
-Clothing is never copied. Each card lists the pieces of the outfit from Modern Persona Tracker or Character Tracker in one list: pieces that are on show plainly, and pieces that are off, open, pushed aside or half off show their state and where they ended up. The × on a changed piece puts it back on.
+Clothing is never copied. Each card lists the pieces of the outfit from Modern Persona Tracker, Modern Character Tracker or Character Tracker in one list: pieces that are on show plainly, and pieces that are off, open, pushed aside or half off show their state and where they ended up. The × on a changed piece puts it back on.
 
 Click the pencil to edit: set each piece's state and where it is, or click **Add item** for a piece the outfit doesn't name. A piece you add stays in the list until you remove it, on or off; when the tracker reports everyone dressed, it goes back on. Setting a piece to **on** holds even when the outfit still lists it as removed, so you can correct an outfit tracker that is behind; the prompt then says it's back on. Any other piece drops out once the outfit no longer names it. To change the outfit itself, edit it in the tracker it comes from.
 
