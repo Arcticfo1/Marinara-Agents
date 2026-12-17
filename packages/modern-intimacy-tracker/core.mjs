@@ -1759,12 +1759,12 @@ export function calendarClock(calendarData, chatId, messages) {
 }
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** "Fri 12/11": the calendar's stories never name a year, so the label leaves it out. */
 function formatIso(iso) {
   const [year, month, day] = iso.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
-  return `${WEEKDAY_SHORT[date.getUTCDay()]} ${day} ${MONTH_SHORT[month - 1]} ${year}`;
+  return `${WEEKDAY_SHORT[date.getUTCDay()]} ${month}/${day}`;
 }
 
 /** The persona tracker's rows for the reply on screen, as id → value. Empty when it has none. */

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.15 — 2026-12-17
+
+- A story date from Modern Calendar shows without its year, such as "Fri 12/11", in the panel and in the prompt.
+
 ## 0.1.14 — 2026-12-16
 
 - Ready for a running story clock from Modern Calendar. When the calendar's clock includes a story-minute count, last intimate shows "3 days ago" without a dated calendar, and time between replies counts by it. The calendar doesn't write it yet, so nothing changes until it does.
