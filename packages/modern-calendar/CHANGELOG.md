@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-17
+
+- Dates no longer use a year. The panel, the week view and the prompt show "Friday 12/11", and the agent reads and writes dates as month and day. The year in the date picker sets which weekday the day falls on, and nothing else. A year in the chat or in World State is ignored.
+- Birthdays and anniversaries no longer take a year, so the calendar no longer shows an age or a number of years.
+- The section has a header like the other trackers'. Click it to fold the section away; the fold is remembered. The rerun button beside it runs only the calendar again on the latest reply.
+
 ## 0.3.0 — 2026-12-17
 
 - The story clock now runs. Each reply, the calendar agent reports how many story minutes the newest messages took, and the calendar moves the time on by that much. Past midnight the date or weekday turns over. A few lines of talk move it a few minutes, a meal about an hour, and "the next morning" to the morning. Before, the time stayed put unless the chat named a new one.

@@ -12,6 +12,10 @@
 // The story clock also holds the scene's place, weather and temperature, so the calendar can stand in for World State
 // in one call. The author can lock any of the five fields for one chat; the agent then leaves that field alone.
 //
+// Stories here never name a year. Dates are stored as full YYYY-MM-DD so weekdays and day counts work, but the year is
+// only a hidden anchor: everything the author, the agent and the model read is a weekday and month/day ("Friday
+// 12/11"), and the agent writes dates as MM-DD, which the calendar places in the nearest year.
+//
 // The clock runs. Each reply the agent reports how many story minutes the newest messages took ("elapsed"), and the
 // calendar moves the time on by that much, turning the day over at midnight. Every clock version also carries
 // `storyMinutes`, a count that never goes down, which other trackers use to tell how much story time has passed
@@ -22,8 +26,8 @@ export const DOCUMENT_KIND = "modern-calendar";
 export const SCHEMA_VERSION = 1;
 
 export const WEEKDAYS = Object.freeze(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-  "November", "December"];
+/** The hidden year a date is placed in when nothing else decides it. Never shown. */
+export const BASE_YEAR = 2026;
 
 export const LIMITS = Object.freeze({
   entries: 300,
@@ -127,19 +131,38 @@ export function nextYearly(monthDay, todayIso) {
   return `${year + 1}-${monthDay}`;
 }
 
-/** When a yearly entry comes next, in how many days, and how many years it will have been. */
+/** When a yearly entry comes next, and in how many days. */
 export function yearlyInfo(entry, todayIso) {
   if (entry?.kind !== "yearly" || !isIsoDate(todayIso)) return null;
   const date = nextYearly(entry.monthDay, todayIso);
-  const years = Number.isInteger(entry.since) ? Number(date.slice(0, 4)) - entry.since : null;
-  return { date, inDays: daysBetween(todayIso, date), years: years !== null && years > 0 ? years : null };
+  return { date, inDays: daysBetween(todayIso, date) };
 }
 
-/** "turns 29" for a birthday, "5 years" for an anniversary or another yearly date; "" when the year isn't known. */
-export function yearlyAge(entry, years) {
-  if (!years) return "";
-  return entry.occasion === "birthday" ? `turns ${years}` : `${years} year${years === 1 ? "" : "s"}`;
+/**
+ * Place a month and day ("12-11", or a full date whose year is ignored) in a hidden year. With an anchor date, the
+ * nearest such day to it, so "12-11" near "2026-12-07" is that December and "01-03" is the next January. Without one,
+ * the year nearest BASE_YEAR where it falls on `weekday`, so a story that only knew "Friday" keeps its Friday. Null
+ * when the value isn't a day of the year.
+ */
+export function placeDate(value, { anchor = null, weekday = null } = {}) {
+  const monthDay = normalizeMonthDay(value);
+  if (!monthDay) return null;
+  if (isIsoDate(anchor)) {
+    const year = Number(anchor.slice(0, 4));
+    const candidates = [year - 1, year, year + 1].map((y) => `${y}-${monthDay}`).filter(isIsoDate);
+    candidates.sort((left, right) => Math.abs(daysBetween(anchor, left)) - Math.abs(daysBetween(anchor, right)) || (left < right ? 1 : -1));
+    return candidates[0];
+  }
+  for (let step = 0; step < 60; step += 1) {
+    const year = BASE_YEAR + (step % 2 === 0 ? step / 2 : -(step + 1) / 2);
+    const date = `${year}-${monthDay}`;
+    if (isIsoDate(date) && (!weekday || weekdayOf(date) === weekday)) return date;
+  }
+  return null;
 }
+
+/** "12-11": how the agent reads a date. */
+export const monthDayOf = (iso) => iso.slice(5);
 
 /** "Mon", "monday", "MONDAY" → "Monday"; anything else → null. */
 export function normalizeWeekday(value) {
@@ -148,20 +171,24 @@ export function normalizeWeekday(value) {
   return WEEKDAYS.find((day) => day.toLowerCase().startsWith(text.slice(0, 3)) && day.toLowerCase().startsWith(text)) ?? null;
 }
 
-export function formatDate(iso, { withYear = true } = {}) {
+/** "12/11": month and day, never the year. */
+export function shortDate(iso) {
   const date = utc(iso);
-  const text = `${weekdayOf(iso)} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
-  return withYear ? `${text} ${date.getUTCFullYear()}` : text;
+  return `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
 }
 
-/** "Today", "Tomorrow", "Yesterday" or "Saturday 8 March", relative to the story date when there is one. */
+/** "Friday 12/11". */
+export function formatDate(iso) {
+  return `${weekdayOf(iso)} ${shortDate(iso)}`;
+}
+
+/** "Today", "Tomorrow", "Yesterday" or "Saturday 12/12", relative to the story date when there is one. */
 export function dayLabel(iso, todayIso) {
   if (todayIso && isIsoDate(todayIso)) {
     const offset = daysBetween(todayIso, iso);
     if (offset === 0) return "Today";
     if (offset === 1) return "Tomorrow";
     if (offset === -1) return "Yesterday";
-    return formatDate(iso, { withYear: utc(iso).getUTCFullYear() !== utc(todayIso).getUTCFullYear() });
   }
   return formatDate(iso);
 }
@@ -252,9 +279,6 @@ export function normalizeFields(raw) {
     const given = typeof raw.date === "string" && raw.date.trim() ? raw.date : raw.monthDay;
     fields.monthDay = normalizeMonthDay(given);
     if (!fields.monthDay) fail(`"${String(given ?? "").slice(0, 20)}" is not a day of the year. Use MM-DD.`);
-    const fullYear = typeof given === "string" && isIsoDate(given.trim()) ? Number(given.trim().slice(0, 4)) : null;
-    const since = raw.since === null || raw.since === undefined || raw.since === "" ? fullYear : Number(raw.since);
-    fields.since = Number.isInteger(since) && since >= 1000 && since <= 9999 ? since : null;
     fields.occasion = OCCASIONS.has(raw.occasion) ? raw.occasion : "other";
   } else {
     const days = Array.isArray(raw.days) ? raw.days.map(normalizeWeekday).filter(Boolean) : [];
@@ -452,10 +476,12 @@ export function clockIsEmpty(clock) {
  */
 function mergeClock(before, change, locked = []) {
   const next = { ...before };
+  const placed = locked.includes("date") ? null
+    : placeDate(change.date, { anchor: before.date, weekday: normalizeWeekday(change.day) ?? before.day });
   if (!locked.includes("date")) {
-    if (isIsoDate(change.date)) {
-      next.date = change.date;
-      next.day = weekdayOf(change.date);
+    if (placed) {
+      next.date = placed;
+      next.day = weekdayOf(placed);
     } else if (change.day !== undefined) {
       const day = normalizeWeekday(change.day);
       if (day && before.date) {
@@ -603,8 +629,11 @@ export function applyUserAction(data, chatId, messages, action, { now = new Date
     }
     case "clock": {
       // The author sets the clock directly: a field sent empty is cleared, a field left out keeps its value.
-      const date = action.date === null || action.date === "" ? null : action.date;
-      if (date !== null && date !== undefined && !isIsoDate(date)) fail("The story date must be a real date.");
+      const given = action.date === null || action.date === "" ? null : action.date;
+      // The picker sends a full date; only its month and day count, placed so the chosen weekday holds.
+      const date = given === null || given === undefined ? given
+        : placeDate(given, { anchor: isIsoDate(given) ? given : resolved.clock.date, weekday: normalizeWeekday(action.day) });
+      if (date === null && given !== null) fail("The story date must be a real date.");
       const clock = { ...resolved.clock };
       if (date !== undefined) {
         clock.date = date;
@@ -671,6 +700,13 @@ export function applyAgentChanges(data, chatId, messages, changes, { aliases = {
   const byId = new Map(resolved.entries.map((entry) => [entry.id, entry]));
   const mapWho = (who) => (Array.isArray(who) ? who.map((person) => aliases[clean(person, LIMITS.name)] ?? person) : who);
   const version = (fields, extra = {}) => ({ ...fields, ...extra, source, at: now });
+  let storyDate = resolved.clock.date;
+  // The agent writes an event's date as MM-DD; it goes in the year nearest the story date.
+  const placeEventDate = (raw) => {
+    if (typeof raw.date !== "string" || !raw.date.trim()) return raw;
+    const date = placeDate(raw.date, { anchor: storyDate, weekday: normalizeWeekday(raw.day) });
+    return date ? { ...raw, date } : raw;
+  };
 
   {
     // The clock runs every reply. A date, weekday or time the agent names sets it, and the count moves by the
@@ -696,6 +732,7 @@ export function applyAgentChanges(data, chatId, messages, changes, { aliases = {
     after.storyMinutes = (before.storyMinutes ?? groupStart(document, chatId)) + minutes;
     summary.changedFields = changedFields(before, after);
     summary.elapsed = minutes;
+    storyDate = after.date;
     if (summary.changedFields.length > 0 || after.storyMinutes !== before.storyMinutes) {
       const versions = Array.isArray(document.clocks[chatId]) ? document.clocks[chatId] : [];
       document.clocks[chatId] = [...versions, { ...storedClock(after), source, at: now }].slice(-LIMITS.clockVersions);
@@ -713,7 +750,7 @@ export function applyAgentChanges(data, chatId, messages, changes, { aliases = {
     if (!isRecord(raw) || Object.keys(document.entries).length >= LIMITS.entries) continue;
     let fields;
     try {
-      fields = normalizeFields({ ...raw, who: mapWho(raw.who), importedFrom: undefined });
+      fields = normalizeFields({ ...(raw.kind === "event" ? placeEventDate(raw) : raw), who: mapWho(raw.who), importedFrom: undefined });
     } catch {
       summary.rejected += 1;
       continue;
@@ -740,7 +777,7 @@ export function applyAgentChanges(data, chatId, messages, changes, { aliases = {
       summary.skippedLocked += 1;
       continue;
     }
-    const patch = { ...raw };
+    const patch = entry.kind === "event" ? placeEventDate(raw) : { ...raw };
     delete patch.id;
     delete patch.kind;
     if ("who" in patch) patch.who = mapWho(patch.who);
@@ -805,8 +842,9 @@ export function agentContext(resolved, { people = [], worldState = null } = {}) 
   });
   const entries = near.slice(0, LIMITS.contextEntries).map((entry) => {
     const base = { id: entry.id, kind: entry.kind, title: entry.title, who: displayWho(entry.who, {}, aliasOf), time: entry.time || undefined };
-    if (entry.kind === "event") Object.assign(base, { date: entry.date ?? undefined, day: entry.day ?? undefined, status: entry.status });
-    else if (entry.kind === "yearly") Object.assign(base, { date: entry.monthDay, occasion: entry.occasion, since: entry.since ?? undefined });
+    if (entry.kind === "event") {
+      Object.assign(base, { date: entry.date ? monthDayOf(entry.date) : undefined, day: entry.date ? weekdayOf(entry.date) : entry.day ?? undefined, status: entry.status });
+    } else if (entry.kind === "yearly") Object.assign(base, { date: entry.monthDay, occasion: entry.occasion });
     else base.days = entry.days;
     if (entry.locked) base.locked = true;
     if (entry.note) base.note = entry.note;
@@ -814,7 +852,7 @@ export function agentContext(resolved, { people = [], worldState = null } = {}) 
   });
   const unknown = (value) => value || "unknown";
   const context = {
-    storyClock: { date: unknown(today), weekday: unknown(resolved.clock.day), time: unknown(resolved.clock.time) },
+    storyClock: { date: today ? monthDayOf(today) : "unknown", weekday: unknown(resolved.clock.day), time: unknown(resolved.clock.time) },
     place: Object.fromEntries(PLACE_FIELDS.map((field) => [field, unknown(resolved.clock[field])])),
   };
   const hint = isRecord(worldState)
@@ -869,9 +907,8 @@ export function promptBlock(resolved, { names = {}, presentKeys = [], wrapFormat
     } else if (entry.kind === "yearly") {
       const info = yearlyInfo(entry, today);
       if (!info || info.inDays > LIMITS.yearlyDays) continue;
-      const age = yearlyAge(entry, info.years);
       const away = info.inDays > 1 ? `, in ${info.inDays} days` : "";
-      upcoming.push({ order: info.inDays, time: -1, line: `- ${dayLabel(info.date, today)}${away}: ${entry.title}${age ? ` (${age})` : ""}` });
+      upcoming.push({ order: info.inDays, time: -1, line: `- ${dayLabel(info.date, today)}${away}: ${entry.title}` });
     }
   }
   upcoming.sort((left, right) => left.order - right.order || left.time - right.time);

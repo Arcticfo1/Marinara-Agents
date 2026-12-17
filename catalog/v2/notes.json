@@ -592,6 +592,12 @@
     "modern-calendar": {
       "versions": [
         {
+          "version": "0.4.0",
+          "date": "2026-12-17",
+          "notes": "- Dates no longer use a year. The panel, the week view and the prompt show \"Friday 12/11\", and the agent reads and writes dates as month and day. The year in the date picker sets which weekday the day falls on, and nothing else. A year in the chat or in World State is ignored.\n- Birthdays and anniversaries no longer take a year, so the calendar no longer shows an age or a number of years.\n- The section has a header like the other trackers'. Click it to fold the section away; the fold is remembered. The rerun button beside it runs only the calendar again on the latest reply.",
+          "highlight": true
+        },
+        {
           "version": "0.3.0",
           "date": "2026-12-17",
           "notes": "- The story clock now runs. Each reply, the calendar agent reports how many story minutes the newest messages took, and the calendar moves the time on by that much. Past midnight the date or weekday turns over. A few lines of talk move it a few minutes, a meal about an hour, and \"the next morning\" to the morning. Before, the time stayed put unless the chat named a new one.\n- A time written as a word, such as \"evening\", stays a word and changes to \"night\" once enough time has passed. A clock time such as \"18:40\" keeps counting in minutes.\n- The agent no longer moves the clock backwards by naming an earlier time of day. An earlier time within three hours is ignored; one further back is read as the next day.\n- The calendar keeps a running count of story minutes. Modern Intimacy Tracker 0.1.14 reads it to tell how long ago something happened when the story has no dated calendar.\n- If a reply gives no estimate, the clock moves two minutes.",
@@ -619,6 +625,12 @@
     },
     "modern-intimacy-tracker": {
       "versions": [
+        {
+          "version": "0.1.15",
+          "date": "2026-12-17",
+          "notes": "- A story date from Modern Calendar shows without its year, such as \"Fri 12/11\", in the panel and in the prompt.",
+          "highlight": false
+        },
         {
           "version": "0.1.14",
           "date": "2026-12-16",

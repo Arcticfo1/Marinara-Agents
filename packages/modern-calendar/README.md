@@ -16,7 +16,7 @@ It needs no other tracker, and it can take the place of World State. See [Instea
 | --- | --- | --- |
 | Story time and place | The story's date, or just the weekday, the time of day, the location, the weather and the temperature. Each chat keeps its own. | The calendar, when the chat shows time passing or the scene moving. You can set them. |
 | Events | Plans, appointments, dates and deadlines on a day, with who takes part. | The calendar, once a plan is agreed. You can add, edit, mark done, lock and delete them. |
-| Birthdays and anniversaries | Dates that come back every year. With the year of birth or the year it began, the calendar shows the age or the number of years. | The calendar, when the chat mentions one. You can add, edit, lock and delete them. |
+| Birthdays and anniversaries | Dates that come back every year. | The calendar, when the chat mentions one. You can add, edit, lock and delete them. |
 | Routines | What someone usually does on certain weekdays, such as a work shift or a class. | The calendar, when the chat states a habit. You can add them, or import a character's Conversation schedule. |
 
 - **Lock** an entry to stop the calendar from changing it.
@@ -24,6 +24,11 @@ It needs no other tracker, and it can take the place of World State. See [Instea
 - The calendar never adds a plan someone only suggested. Your persona agrees to a plan only in your own messages.
 - Each reply's changes belong to it. Swiping to another reply, or deleting it, takes that reply's changes away, as Marinara's own trackers do. Your own edits stay.
 - **Week** opens a seven-day view from the story date, with everyone's routines and plans side by side.
+- Click the **Calendar** header to fold the section away. The fold is remembered. The rerun button beside it runs only the calendar again on the latest reply.
+
+## No years
+
+Stories here never name a year. The calendar shows a date as a weekday with month and day, such as "Friday 12/11", and the model sees it the same way. When you set the date, pick any day in the date picker: the year you pick sets which weekday the day falls on, and it never shows. The calendar agent writes dates as month and day, and the calendar places them in the year nearest the story date, so a plan for 1/3 made in December lands after New Year.
 
 ## How the clock runs
 

@@ -8,6 +8,8 @@
   const API_ROOT = "/api/modern-calendar/v1/chats";
   const POLL_MS = 5000;
   const SECTION_TITLE = "Modern Calendar";
+  const PACKAGE_ID = "modern-calendar";
+  const COLLAPSE_KEY = "modern-calendar:collapsed";
   const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
     "November", "December"];
@@ -36,6 +38,8 @@
     check: icon('<path d="M20 6 9 17l-5-5"/>'),
     undo: icon('<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>'),
     week: icon('<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M9 10v11"/><path d="M15 10v11"/>'),
+    chevron: icon('<path d="m6 9 6 6 6-6"/>'),
+    rerun: icon('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
     download: icon('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
   };
 
@@ -60,25 +64,18 @@
     return date.toISOString().slice(0, 10);
   };
   const daysBetween = (from, to) => Math.round((utc(to) - utc(from)) / 86_400_000);
-  /** "12 March" for a yearly entry's MM-DD. */
-  const monthDayText = (monthDay, short = false) => {
+  // Stories never name a year: dates show as a weekday and month/day ("Friday 12/11"). The stored year only keeps
+  // the weekdays right.
+  /** "3/12" for a yearly entry's MM-DD. */
+  const monthDayText = (monthDay) => {
     const [month, day] = String(monthDay ?? "").split("-").map(Number);
-    if (!month || !day) return "";
-    const name = MONTHS[month - 1] ?? "";
-    return `${day} ${short ? name.slice(0, 3) : name}`;
-  };
-  /** "turns 29" for a birthday, "5 years" otherwise; "" when the year isn't known. */
-  const yearlyAge = (entry, years) => {
-    if (!years) return "";
-    return entry.occasion === "birthday" ? `turns ${years}` : `${years} year${years === 1 ? "" : "s"}`;
+    return month && day ? `${month}/${day}` : "";
   };
   const weekdayOf = (iso) => WEEKDAYS[(utc(iso).getUTCDay() + 6) % 7];
-  const formatDate = (iso, { withYear = true, short = false } = {}) => {
+  const formatDate = (iso, { short = false } = {}) => {
     const date = utc(iso);
     const weekday = short ? weekdayOf(iso).slice(0, 3) : weekdayOf(iso);
-    const month = short ? MONTHS[date.getUTCMonth()].slice(0, 3) : MONTHS[date.getUTCMonth()];
-    const text = `${weekday} ${date.getUTCDate()} ${month}`;
-    return withYear ? `${text} ${date.getUTCFullYear()}` : text;
+    return `${weekday} ${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
   };
   const dayLabel = (iso, today) => {
     if (today) {
@@ -86,7 +83,6 @@
       if (offset === 0) return "Today";
       if (offset === 1) return "Tomorrow";
       if (offset === -1) return "Yesterday";
-      return formatDate(iso, { withYear: utc(iso).getUTCFullYear() !== utc(today).getUTCFullYear() });
     }
     return formatDate(iso);
   };
@@ -209,7 +205,23 @@
       background: color-mix(in oklab, var(--muted, #27272a) 22%, transparent); }
     .clock { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.5rem; align-items: center; }
     .clock-value { font-weight: 600; font-size: calc(0.875rem * var(--tracker-panel-font-scale, 1)); }
-    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0 0.125rem; }
+    .list-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0 0.125rem; }
+    .section-bar { display: flex; align-items: center; gap: 0.25rem; }
+    .section-bar .rerun svg { width: 13px; height: 13px; }
+    .section-bar .rerun.spinning svg { animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .section-head { display: flex; align-items: center; gap: 0.25rem; flex: 1; min-width: 0; min-height: 1.75rem; margin: 0; padding: 0 0.125rem;
+      border: 0; border-radius: var(--radius-sm, 0.25rem); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; user-select: none; }
+    .section-head:hover { background: color-mix(in oklab, var(--accent, #3f3f46) 18%, transparent); }
+    .section-head .chevron, .section-head .section-icon { display: inline-flex; flex: none; color: var(--tracker-profile-icon, var(--muted-foreground, #a1a1aa)); }
+    .section-head .chevron { opacity: 0.6; transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1); }
+    .section-head .chevron svg { width: 11px; height: 11px; }
+    .section-head .chevron.collapsed { transform: rotate(-90deg); }
+    .section-head .section-icon { opacity: 0.75; }
+    .section-head .section-icon svg { width: 13px; height: 13px; }
+    .section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.08em; font-size: calc(0.625rem * var(--tracker-panel-font-scale, 1)); color: color-mix(in oklab, var(--foreground, #f4f4f5) 62%, transparent); }
+    @media (prefers-reduced-motion: reduce) { .section-head .chevron { transition: none; } .section-bar .rerun.spinning svg { animation: none; } }
     .label { margin: 0; color: var(--muted-foreground, #a1a1aa); font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1));
       font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
     .day { display: grid; gap: 0.25rem; }
@@ -295,6 +307,14 @@
       this._status = "idle"; // idle | loading | ready | error
       this._error = "";
       this._busy = false;
+      this._rerunning = false;
+      this._collapsed = (() => {
+        try {
+          return globalThis.localStorage?.getItem(COLLAPSE_KEY) === "1";
+        } catch {
+          return false;
+        }
+      })();
       this._form = null; // { mode: "add" | "edit" | "clock", kind, id, draft }
       this._token = 0;
       this._timer = null;
@@ -453,6 +473,12 @@
       const body = this._body;
       body.replaceChildren();
       if (view !== "tracker" || !this._chatId) return;
+      body.append(this.renderSectionHead());
+      if (this._collapsed) {
+        if (this._rerunning) body.append(h("p", { class: "note" }, "Rerunning the calendar…"));
+        else if (this._error) body.append(h("p", { class: "error", role: "alert" }, this._error));
+        return;
+      }
       if (this._status === "loading") {
         body.append(h("p", { class: "note" }, "Loading…"));
         return;
@@ -470,7 +496,74 @@
       if (!slot) return;
       slot.replaceChildren();
       if (this._error) slot.append(h("p", { class: "error", role: "alert" }, this._error));
+      else if (this._rerunning) slot.append(h("p", { class: "note" }, "Rerunning the calendar…"));
       else if (this._busy) slot.append(h("p", { class: "note" }, "Saving…"));
+    }
+
+    /** Header like the built-in tracker sections: the chevron, icon and title toggle collapse; the rerun sits beside it. */
+    renderSectionHead() {
+      const collapsed = this._collapsed;
+      const head = h("button", {
+        type: "button",
+        class: "section-head",
+        "aria-expanded": String(!collapsed),
+        title: `${collapsed ? "Expand" : "Collapse"} Calendar`,
+        html: `<span class="chevron${collapsed ? " collapsed" : ""}">${ICONS.chevron}</span><span class="section-icon">${ICONS.calendar}</span><span class="section-title">Calendar</span>`,
+        onclick: () => {
+          this._collapsed = !collapsed;
+          try {
+            globalThis.localStorage?.setItem(COLLAPSE_KEY, this._collapsed ? "1" : "0");
+          } catch {
+            // Storage can be blocked; the section still toggles for this session.
+          }
+          this.render();
+          this.shadowRoot.querySelector(".section-head")?.focus();
+        },
+      });
+      const rerun = iconButton(
+        ICONS.rerun,
+        this._rerunning ? "Rerunning the calendar" : "Rerun the calendar",
+        () => void this.rerun(),
+        { class: `icon-button rerun${this._rerunning ? " spinning" : ""}`, title: this._rerunning ? "Rerunning…" : "Rerun only the calendar on the latest message", disabled: this._rerunning || !this._chatId },
+      );
+      return h("div", { class: "section-bar" }, head, rerun);
+    }
+
+    /** Ask the Engine to run this package's agent again on the latest message, the same request as its own tracker rerun. */
+    async rerun() {
+      const chatId = this._chatId;
+      if (!chatId || this._rerunning) return;
+      this._rerunning = true;
+      this._error = "";
+      this.render();
+      try {
+        const response = await apiFetch("/api/generate/retry-agents", { method: "POST", body: { chatId, agentTypes: [PACKAGE_ID] } });
+        if (!response.ok) throw new Error(await readError(response, "The rerun failed"));
+        const text = await response.text();
+        let failure = "";
+        for (const line of text.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          let event;
+          try {
+            event = JSON.parse(line.slice(5).trim());
+          } catch {
+            continue;
+          }
+          if (event?.type === "error") failure = typeof event.data === "string" ? event.data : "The rerun failed.";
+          else if (event?.type === "agent_error") failure = event.data?.error || "The calendar's run failed.";
+        }
+        if (failure) throw new Error(failure);
+      } catch (error) {
+        this._error = error instanceof Error ? error.message : String(error);
+      } finally {
+        this._rerunning = false;
+        if (chatId === this._chatId) {
+          const message = this._error;
+          await this.load({ quiet: true });
+          if (message && !this._error) this._error = message;
+          this.render();
+        }
+      }
     }
 
     worldValue(field) {
@@ -513,7 +606,7 @@
       });
       const section = h("section", { class: "day", "aria-label": "Coming up" });
       section.append(
-        h("div", { class: "section-head" },
+        h("div", { class: "list-head" },
           h("p", { class: "label" }, "Coming up"),
           h("button", { type: "button", class: "text-button", onclick: () => this.openWeek(), "aria-haspopup": "dialog", html: `${ICONS.week}<span>Week</span>` })),
       );
@@ -670,13 +763,13 @@
     renderYearly(entry, { compact = false } = {}) {
       const next = entry.next;
       const away = next ? (next.inDays === 0 ? "today" : next.inDays === 1 ? "tomorrow" : `in ${next.inDays} days`) : "";
-      const detail = [compact ? "" : away, yearlyAge(entry, next?.years), entry.who?.length ? entry.who.map((key) => this.nameOf(key)).join(", ") : ""]
+      const detail = [compact ? "" : away, entry.who?.length ? entry.who.map((key) => this.nameOf(key)).join(", ") : ""]
         .filter(Boolean).join(" · ");
       const occasion = OCCASIONS.find(([value]) => value === entry.occasion)?.[0] ?? "other";
       return h(
         "div",
         { class: `card item${entry.locked ? " locked" : ""}`, "data-entry": compact ? undefined : entry.id },
-        h("div", { class: "when" }, compact ? "Yearly" : monthDayText(entry.monthDay, true)),
+        h("div", { class: "when" }, compact ? "Yearly" : monthDayText(entry.monthDay)),
         h("div", {},
           h("div", { class: "title" }, entry.title, occasion !== "other" ? h("span", { class: "badge" }, occasion) : null),
           detail ? h("div", { class: "who" }, detail) : null,
@@ -703,10 +796,10 @@
         draft = { ...entry, who: [...(entry.who ?? [])], days: [...(entry.days ?? [])] };
         if (entry.kind === "yearly") {
           const [month, day] = String(entry.monthDay ?? "").split("-");
-          Object.assign(draft, { month: String(Number(month) || ""), dayOfMonth: String(Number(day) || ""), since: entry.since ? String(entry.since) : "" });
+          Object.assign(draft, { month: String(Number(month) || ""), dayOfMonth: String(Number(day) || "") });
         }
       } else if (form.kind === "yearly") {
-        draft = { kind: "yearly", title: "", month: "", dayOfMonth: "", since: "", occasion: "birthday", who: [], note: "" };
+        draft = { kind: "yearly", title: "", month: "", dayOfMonth: "", occasion: "birthday", who: [], note: "" };
       } else {
         draft = form.kind === "routine"
           ? { kind: "routine", title: "", time: "", days: [], who: personaKey ? [personaKey] : [], note: "" }
@@ -759,6 +852,7 @@
         h("div", { class: "field-row" },
           h("label", { class: "field" }, h("span", { class: "small muted" }, "Date"), date),
           h("label", { class: "field" }, h("span", { class: "small muted" }, "Or weekday only"), day)),
+        h("p", { class: "small muted", style: "margin:0" }, "The year only fixes the weekday. The calendar and the model never see it."),
         h("label", { class: "field" }, h("span", { class: "small muted" }, "Time"), time),
         ...placeInputs,
         this.formButtons(),
@@ -807,16 +901,10 @@
         occasion.addEventListener("change", () => {
           draft.occasion = occasion.value;
         });
-        const since = h("input", { type: "number", min: 1000, max: 9999, value: draft.since, placeholder: "Optional", "aria-label": "Year it began" });
-        since.addEventListener("input", () => {
-          draft.since = since.value;
-        });
         form.append(h("div", { class: "field-row" },
           h("label", { class: "field" }, h("span", { class: "small muted" }, "Month"), month),
           h("label", { class: "field" }, h("span", { class: "small muted" }, "Day"), dayOfMonth)),
-        h("div", { class: "field-row" },
-          h("label", { class: "field" }, h("span", { class: "small muted" }, "Kind"), occasion),
-          h("label", { class: "field" }, h("span", { class: "small muted" }, "Year born or begun"), since)));
+        h("label", { class: "field" }, h("span", { class: "small muted" }, "Kind"), occasion));
       } else if (isRoutine) {
         const days = h("div", { class: "chips", role: "group", "aria-label": "Weekdays" });
         for (const name of WEEKDAYS) {
@@ -887,7 +975,7 @@
         const who = [...draft.who.filter((key) => known.has(key)), ...extra].filter((key, index, all) => all.indexOf(key) === index).slice(0, LIMITS.who);
         const pad = (value) => String(value).padStart(2, "0");
         const entry = isYearly
-          ? { kind: "yearly", title: draft.title, monthDay: `${pad(draft.month)}-${pad(draft.dayOfMonth)}`, since: draft.since ? Number(draft.since) : null, occasion: draft.occasion, who, note: draft.note }
+          ? { kind: "yearly", title: draft.title, monthDay: `${pad(draft.month)}-${pad(draft.dayOfMonth)}`, occasion: draft.occasion, who, note: draft.note }
           : isRoutine
             ? { kind: "routine", title: draft.title, time: draft.time, days: draft.days, who, note: draft.note }
             : { kind: "event", title: draft.title, date: draft.date || null, day: draft.date ? null : draft.day || null, time: draft.time, who, note: draft.note, status: draft.status ?? "planned" };
@@ -950,7 +1038,7 @@
         const name = WEEKDAYS[(start + offset) % 7];
         return { name, date: today ? addDays(today, offset) : null };
       });
-      this._dialog.querySelector("h2").textContent = today ? `Week from ${formatDate(today, { withYear: false })}` : "Week";
+      this._dialog.querySelector("h2").textContent = today ? `Week from ${formatDate(today)}` : "Week";
       grid.replaceChildren();
       for (const day of days) {
         const items = [
@@ -960,11 +1048,11 @@
           ...this.entries("yearly").filter((entry) => day.date && entry.next?.date === day.date).map((entry) => ({ entry, yearly: true })),
         ].sort((left, right) => (left.yearly ? -1 : timeSortKey(left.entry.time)) - (right.yearly ? -1 : timeSortKey(right.entry.time)));
         const column = h("section", { class: `card week-day${day.date && day.date === today ? " today" : ""}`, "aria-label": day.date ? formatDate(day.date) : day.name },
-          h("p", { class: "day-label", style: "margin:0" }, day.date ? formatDate(day.date, { withYear: false, short: true }) : day.name));
+          h("p", { class: "day-label", style: "margin:0" }, day.date ? formatDate(day.date, { short: true }) : day.name));
         if (items.length === 0) column.append(h("p", { class: "small muted", style: "margin:0" }, "Nothing planned"));
         for (const { entry, routine, yearly } of items) {
           const names = (entry.who ?? []).map((key) => this.nameOf(key)).join(", ");
-          const extra = yearly ? yearlyAge(entry, entry.next?.years) : names;
+          const extra = names;
           column.append(h("div", { class: `week-item small${routine ? " routine" : ""}${yearly ? " yearly" : ""}` },
             h("div", {}, h("strong", {}, !yearly && entry.time ? `${entry.time} ` : ""), entry.title, entry.status === "done" ? " ✓" : ""),
             extra ? h("div", { class: "muted" }, extra) : null));

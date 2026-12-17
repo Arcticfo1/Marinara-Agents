@@ -17,6 +17,9 @@ import {
   resolveCalendar,
   routinesFromSchedule,
   timeLabel,
+  placeDate,
+  formatDate,
+  daysBetween,
   timeSortKey,
   weekdayOf,
   yearlyInfo,
@@ -36,7 +39,8 @@ test("dates, weekdays and time ordering", () => {
   assert.equal(weekdayOf("2025-03-07"), "Friday");
   assert.equal(addDays("2025-02-28", 1), "2025-03-01");
   assert.equal(dayLabel("2025-03-08", "2025-03-07"), "Tomorrow");
-  assert.equal(dayLabel("2025-03-10", "2025-03-07"), "Monday 10 March");
+  assert.equal(dayLabel("2025-03-10", "2025-03-07"), "Monday 3/10");
+  assert.equal(dayLabel("2026-01-02", "2025-12-30"), "Friday 1/2"); // No year, even across New Year.
   assert.equal(normalizeWeekday("tues"), "Tuesday");
   assert.equal(normalizeWeekday("mo"), null);
   assert.ok(timeSortKey("08:30") < timeSortKey("evening"));
@@ -47,7 +51,7 @@ test("dates, weekdays and time ordering", () => {
 test("an agent change belongs to its swipe; swiping away takes it back", () => {
   let messages = [msg("u1", "user"), msg("a1", "assistant", 0)];
   const result = applyAgentChanges(emptyDocument(), "c1", messages, {
-    clock: { date: "2025-03-07", time: "evening" },
+    clock: { date: "03-07", day: "Friday", time: "evening" },
     add: [{ title: "Dinner at Luca's", who: ["p1", "p2"], date: "2025-03-08", time: "19:00" }],
   }, { aliases, makeId });
   assert.equal(result.summary.added, 1);
@@ -124,7 +128,7 @@ test("bad agent entries are rejected without stopping the good ones", () => {
 test("the agent sees aliases, near entries and the clock", () => {
   const messages = [msg("a1", "assistant")];
   const { document } = applyAgentChanges(emptyDocument(), "c1", messages, {
-    clock: { date: "2025-03-07" },
+    clock: { date: "03-07", day: "Friday" },
     add: [
       { title: "Dinner", who: ["p1", "p2"], date: "2025-03-08" },
       { title: "Old thing", who: ["p1"], date: "2025-01-01" },
@@ -137,6 +141,8 @@ test("the agent sees aliases, near entries and the clock", () => {
   });
   assert.deepEqual(map, aliases);
   assert.equal(context.storyClock.weekday, "Friday");
+  assert.equal(context.storyClock.date, "03-07");
+  assert.deepEqual([context.entries[0].date, context.entries[0].day], ["03-08", "Saturday"]);
   assert.deepEqual(context.entries.map((entry) => entry.title), ["Dinner", "Clinic shift"]);
   assert.deepEqual(context.entries[0].who, ["p1", "p2"]);
   assert.deepEqual(context.place, { location: "unknown", weather: "unknown", temperature: "unknown" });
@@ -146,7 +152,7 @@ test("the agent sees aliases, near entries and the clock", () => {
 test("the prompt block shows story time, today's routines for people here and the next week", () => {
   const messages = [msg("a1", "assistant")];
   const { document } = applyAgentChanges(emptyDocument(), "c1", messages, {
-    clock: { date: "2025-03-07", time: "18:40" },
+    clock: { date: "03-07", day: "Friday", time: "18:40" },
     add: [
       { title: "Dinner at Luca's", who: ["p1", "p2"], date: "2025-03-08", time: "19:00" },
       { title: "Far away", who: ["p1"], date: "2025-05-01" },
@@ -160,7 +166,7 @@ test("the prompt block shows story time, today's routines for people here and th
     names: { "persona:ava": "Ava", "char:mara": "Mara" },
     presentKeys: ["persona:ava", "char:mara"],
   });
-  assert.match(block, /^<calendar>\nStory time: Friday 7 March 2025, 18:40\./);
+  assert.match(block, /^<calendar>\nStory time: Friday 3\/7, 18:40\./);
   assert.match(block, /- Mara: Clinic shift \(09:00-17:00\)/);
   assert.match(block, /- Tomorrow, 19:00: Dinner at Luca's \(Ava, Mara\)/);
   assert.doesNotMatch(block, /Far away|Night class/);
@@ -237,18 +243,18 @@ test("the prompt block shows the place and weather", () => {
     type: "clock", date: "2025-03-07", time: "18:40", location: "Luca's flat", weather: "rain", temperature: "9°C",
   });
   const resolved = resolveCalendar(document, "c1", messages);
-  assert.equal(promptBlock(resolved, {}), "<calendar>\nStory time: Friday 7 March 2025, 18:40.\nPlace: Luca's flat.\nWeather: rain, 9°C.\n</calendar>");
+  assert.equal(promptBlock(resolved, {}), "<calendar>\nStory time: Friday 3/7, 18:40.\nPlace: Luca's flat.\nWeather: rain, 9°C.\n</calendar>");
 });
 
 test("yearly dates: next occurrence, age, the agent adds them once, and the block shows them when near", () => {
   assert.equal(nextYearly("03-12", "2025-03-07"), "2025-03-12");
   assert.equal(nextYearly("01-02", "2025-03-07"), "2026-01-02");
   assert.equal(nextYearly("02-29", "2025-02-01"), "2025-02-28");
-  assert.equal(normalizeFields({ kind: "yearly", title: "Mara's birthday", date: "1996-03-12" }).since, 1996);
+  assert.equal(normalizeFields({ kind: "yearly", title: "Mara's birthday", date: "1996-03-12" }).since, undefined);
   assert.throws(() => normalizeFields({ kind: "yearly", title: "Bad", date: "13-01" }));
   const messages = [msg("a1", "assistant")];
   let { document } = applyAgentChanges(emptyDocument(), "c1", messages, {
-    clock: { date: "2025-03-07" },
+    clock: { date: "03-07", day: "Friday" },
     add: [
       { kind: "yearly", title: "Mara's birthday", who: ["p2"], date: "03-12", occasion: "birthday", since: 1996 },
       { kind: "yearly", title: "First date", who: ["p1", "p2"], date: "06-01", occasion: "anniversary" },
@@ -260,13 +266,13 @@ test("yearly dates: next occurrence, age, the agent adds them once, and the bloc
   assert.equal(again.summary.added, 0);
   const resolved = resolveCalendar(document, "c1", messages);
   const birthday = resolved.entries.find((entry) => entry.kind === "yearly" && entry.occasion === "birthday");
-  assert.deepEqual(yearlyInfo(birthday, "2025-03-07"), { date: "2025-03-12", inDays: 5, years: 29 });
+  assert.deepEqual(yearlyInfo(birthday, "2025-03-07"), { date: "2025-03-12", inDays: 5 });
   const block = promptBlock(resolved, { names: { "char:mara": "Mara" } });
-  assert.match(block, /- Wednesday 12 March, in 5 days: Mara's birthday \(turns 29\)/);
+  assert.match(block, /- Wednesday 3\/12, in 5 days: Mara's birthday\n/);
   assert.doesNotMatch(block, /First date/);
   const { context } = agentContext(resolved, { people });
   assert.deepEqual(context.entries.find((entry) => entry.kind === "yearly"), {
-    id: birthday.id, kind: "yearly", title: "Mara's birthday", who: ["p2"], time: undefined, date: "03-12", occasion: "birthday", since: 1996,
+    id: birthday.id, kind: "yearly", title: "Mara's birthday", who: ["p2"], time: undefined, date: "03-12", occasion: "birthday",
   });
 });
 
@@ -402,4 +408,52 @@ test("the agent prompt asks for elapsed every reply", async () => {
   const [agent] = JSON.parse(await readFile(new URL("../packages/modern-calendar/agents.json", import.meta.url), "utf8"));
   assert.match(agent.defaultPromptTemplate, /Always give "elapsed"/);
   assert.match(agent.defaultPromptTemplate, /\{"elapsed":5,"clock"/);
+});
+
+// ── No years ──
+
+test("a month and day goes in the nearest year, and a weekday alone decides it", () => {
+  assert.equal(placeDate("12-11", { anchor: "2026-12-07" }), "2026-12-11");
+  assert.equal(placeDate("01-03", { anchor: "2026-12-30" }), "2027-01-03");
+  assert.equal(placeDate("12-28", { anchor: "2027-01-02" }), "2026-12-28");
+  assert.equal(placeDate("1990-12-11", { anchor: "2026-12-07" }), "2026-12-11"); // A year given anyway is ignored.
+  assert.equal(weekdayOf(placeDate("12-11", { weekday: "Friday" })), "Friday");
+  assert.equal(weekdayOf(placeDate("12-11", { weekday: "Monday" })), "Monday");
+  assert.ok(placeDate("02-29", {}));
+  assert.equal(placeDate("13-01", {}), null);
+});
+
+test("the agent reads and writes dates without a year", () => {
+  let messages = [msg("a1", "assistant")];
+  let result = applyAgentChanges(emptyDocument(), "c1", messages, {
+    elapsed: 0, clock: { date: "12-11", day: "Friday", time: "18:00" },
+    add: [{ title: "Gallery opening", who: ["p1"], date: "12-12", day: "Saturday" }],
+  }, { aliases, makeId });
+  let resolved = resolveCalendar(result.document, "c1", messages);
+  assert.equal(resolved.clock.day, "Friday");
+  assert.equal(formatDate(resolved.clock.date), "Friday 12/11");
+  const block = promptBlock(resolved, {});
+  assert.match(block, /Story time: Friday 12\/11, 18:00\./);
+  assert.doesNotMatch(block, /\b(19|20)\d\d\b/);
+  const { context } = agentContext(resolved, { people });
+  assert.doesNotMatch(JSON.stringify(context), /\b(19|20)\d\d-/);
+  // A date after New Year lands in the next year, so it's still ahead.
+  messages = [...messages, msg("a2", "assistant")];
+  result = applyAgentChanges(result.document, "c1", messages, { add: [{ title: "New Year's brunch", date: "01-01" }] }, { aliases, makeId });
+  resolved = resolveCalendar(result.document, "c1", messages);
+  const brunch = resolved.entries.find((entry) => entry.title === "New Year's brunch");
+  assert.equal(daysBetween(resolved.clock.date, brunch.date), 21);
+});
+
+test("the author's picked date keeps its weekday and shows no year", () => {
+  const document = authorClock({ date: "2026-12-11", time: "18:00" });
+  const { clock } = resolveCalendar(document, "c1", []);
+  assert.equal(formatDate(clock.date), "Friday 12/11");
+  assert.equal(promptBlock({ clock, entries: [] }, {}), "<calendar>\nStory time: Friday 12/11, 18:00.\n</calendar>");
+});
+
+test("the agent prompt never asks for a year", async () => {
+  const [agent] = JSON.parse(await readFile(new URL("../packages/modern-calendar/agents.json", import.meta.url), "utf8"));
+  assert.doesNotMatch(agent.defaultPromptTemplate, /YYYY|"since"|\b(19|20)\d\d\b/);
+  assert.match(agent.defaultPromptTemplate, /Never give a year/);
 });
