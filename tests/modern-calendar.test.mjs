@@ -16,6 +16,7 @@ import {
   pruneDocument,
   resolveCalendar,
   routinesFromSchedule,
+  timeLabel,
   timeSortKey,
   weekdayOf,
   yearlyInfo,
@@ -278,4 +279,127 @@ test("the manifest declares both tracker slots and the agent prompt keeps its ru
   assert.match(agent.defaultPromptTemplate, /"locked"/);
   assert.match(agent.defaultPromptTemplate, /Never output a locked field/);
   assert.match(agent.defaultPromptTemplate, /"kind":"yearly"/);
+});
+
+// ── Running clock ──
+
+const authorClock = (fields, chatId = "c1", messages = []) =>
+  applyUserAction(emptyDocument(), chatId, messages, { type: "clock", ...fields }).document;
+
+test("the clock runs by the agent's elapsed minutes and turns the day over at midnight", () => {
+  let document = authorClock({ date: "2025-03-07", time: "23:50" });
+  const messages = [msg("a1", "assistant")];
+  const result = applyAgentChanges(document, "c1", messages, { elapsed: 25 }, { aliases, makeId });
+  assert.equal(result.summary.elapsed, 25);
+  const { clock } = resolveCalendar(result.document, "c1", messages);
+  assert.equal(clock.date, "2025-03-08");
+  assert.equal(clock.time, "00:15");
+  assert.equal(clock.storyMinutes, 25);
+});
+
+test("a reply without elapsed still moves the clock a little", () => {
+  const document = authorClock({ date: "2025-03-07", time: "18:40" });
+  const messages = [msg("a1", "assistant")];
+  const { clock } = resolveCalendar(applyAgentChanges(document, "c1", messages, {}, { aliases, makeId }).document, "c1", messages);
+  assert.equal(clock.time, "18:42");
+  assert.equal(clock.storyMinutes, 2);
+});
+
+test("a time kept as a word moves on to the next part of the day", () => {
+  assert.equal(timeLabel("evening", 1100), "evening");
+  assert.equal(timeLabel("evening", 1270), "night");
+  assert.equal(timeLabel("7pm", 1230), "8:30 pm");
+  let document = authorClock({ date: null, day: "Friday", time: "evening" });
+  const messages = [];
+  for (let at = 1; at <= 4; at += 1) {
+    messages.push(msg(`a${at}`, "assistant"));
+    document = applyAgentChanges(document, "c1", messages, { elapsed: 50 }, { aliases, makeId }).document;
+  }
+  const { clock } = resolveCalendar(document, "c1", messages);
+  assert.equal(clock.time, "night"); // 18:00 + 200 minutes is 21:20.
+  assert.equal(clock.minuteOfDay, 1280);
+});
+
+test("the count never decreases across a day change without a date", () => {
+  const document = authorClock({ date: null, day: "Friday", time: "23:00" });
+  const messages = [msg("a1", "assistant")];
+  const result = applyAgentChanges(document, "c1", messages, { elapsed: 30, clock: { day: "Saturday", time: "08:00" } }, { aliases, makeId });
+  const { clock } = resolveCalendar(result.document, "c1", messages);
+  assert.equal(clock.day, "Saturday");
+  assert.equal(clock.storyMinutes, 540);
+});
+
+test("an earlier time is a slip on the same day, and the next day when it's far back", () => {
+  let document = authorClock({ date: "2025-03-07", time: "19:10" });
+  let messages = [msg("a1", "assistant")];
+  let result = applyAgentChanges(document, "c1", messages, { elapsed: 5, clock: { time: "evening" } }, { aliases, makeId });
+  let clock = resolveCalendar(result.document, "c1", messages).clock;
+  assert.equal(clock.time, "19:15"); // "evening" would have put it back to 18:00.
+  document = authorClock({ date: "2025-03-07", time: "23:00" });
+  result = applyAgentChanges(document, "c1", messages, { elapsed: 120, clock: { time: "01:00" } }, { aliases, makeId });
+  clock = resolveCalendar(result.document, "c1", messages).clock;
+  assert.equal(clock.date, "2025-03-08");
+  assert.equal(clock.storyMinutes, 120);
+});
+
+test("a stated jump adds its minutes", () => {
+  const messages = [msg("a1", "assistant")];
+  let result = applyAgentChanges(authorClock({ date: "2025-03-07", time: "18:40" }), "c1", messages, { elapsed: 10080 }, { aliases, makeId });
+  let clock = resolveCalendar(result.document, "c1", messages).clock;
+  assert.equal(clock.date, "2025-03-14");
+  assert.equal(clock.storyMinutes, 10080);
+  // Without a date the weekday can't show a week, so the count takes the agent's figure.
+  result = applyAgentChanges(authorClock({ date: null, day: "Friday", time: "evening" }), "c1", messages, { elapsed: 10080, clock: { day: "Friday" } }, { aliases, makeId });
+  clock = resolveCalendar(result.document, "c1", messages).clock;
+  assert.equal(clock.day, "Friday");
+  assert.equal(clock.storyMinutes, 10080);
+});
+
+test("a swipe keeps its own count; deleting a reply brings the earlier one back", () => {
+  let document = authorClock({ date: "2025-03-07", time: "18:00" });
+  const first = [msg("a1", "assistant")];
+  document = applyAgentChanges(document, "c1", first, { elapsed: 10 }, { aliases, makeId }).document;
+  const second = [...first, msg("a2", "assistant", 0)];
+  document = applyAgentChanges(document, "c1", second, { elapsed: 60 }, { aliases, makeId }).document;
+  const swiped = [...first, msg("a2", "assistant", 1)];
+  document = applyAgentChanges(document, "c1", swiped, { elapsed: 5 }, { aliases, makeId }).document;
+  assert.equal(resolveCalendar(document, "c1", swiped).clock.storyMinutes, 15);
+  assert.equal(resolveCalendar(document, "c1", second).clock.storyMinutes, 70);
+  assert.equal(resolveCalendar(document, "c1", first).clock.storyMinutes, 10);
+  assert.equal(resolveCalendar(document, "c1", first).clock.time, "18:10");
+});
+
+test("two chats in one group share the count", () => {
+  let document = authorClock({ date: "2025-03-07", time: "18:00" });
+  document = applyAgentChanges(document, "c1", [msg("a1", "assistant")], { elapsed: 300 }, { aliases, makeId }).document;
+  document = applyAgentChanges(document, "c2", [msg("b1", "assistant")], { elapsed: 4 }, { aliases, makeId }).document;
+  assert.equal(resolveCalendar(document, "c2", [msg("b1", "assistant")]).clock.storyMinutes, 304);
+});
+
+test("the author's correction moves the count forward only", () => {
+  const messages = [msg("a1", "assistant")];
+  let document = authorClock({ date: "2025-03-07", time: "18:00" });
+  document = applyAgentChanges(document, "c1", messages, { elapsed: 60 }, { aliases, makeId }).document;
+  ({ document } = applyUserAction(document, "c1", messages, { type: "clock", date: "2025-03-08", time: "09:00" }));
+  assert.equal(resolveCalendar(document, "c1", messages).clock.storyMinutes, 60 + 840);
+  ({ document } = applyUserAction(document, "c1", messages, { type: "clock", time: "08:00" }));
+  const { clock } = resolveCalendar(document, "c1", messages);
+  assert.equal(clock.time, "08:00");
+  assert.equal(clock.storyMinutes, 900);
+});
+
+test("a locked time stays while the count runs on", () => {
+  const messages = [msg("a1", "assistant")];
+  let document = authorClock({ date: "2025-03-07", time: "18:00" });
+  ({ document } = applyUserAction(document, "c1", [], { type: "lockField", field: "time", locked: true }));
+  document = applyAgentChanges(document, "c1", messages, { elapsed: 30 }, { aliases, makeId }).document;
+  const { clock } = resolveCalendar(document, "c1", messages);
+  assert.equal(clock.time, "18:00");
+  assert.equal(clock.storyMinutes, 30);
+});
+
+test("the agent prompt asks for elapsed every reply", async () => {
+  const [agent] = JSON.parse(await readFile(new URL("../packages/modern-calendar/agents.json", import.meta.url), "utf8"));
+  assert.match(agent.defaultPromptTemplate, /Always give "elapsed"/);
+  assert.match(agent.defaultPromptTemplate, /\{"elapsed":5,"clock"/);
 });

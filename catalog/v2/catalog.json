@@ -3097,7 +3097,7 @@
         },
         "id": "modern-calendar",
         "name": "Modern Calendar",
-        "version": "0.2.1",
+        "version": "0.3.0",
         "description": "One calendar for your persona and the characters: the story date, time, place and weather, plans, birthdays and weekly routines, shared by the chats of a story, all in one agent call. Takes the place of World State. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3120,8 +3120,8 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "f742c1b586c547c473270d69063075700d8f08d6efe3f97a410e5b4943c26427",
-            "bytes": 6921
+            "sha256": "96ec91b122702270c7fb8423047651ae9703aa122d93140f344411e9c47e808e",
+            "bytes": 7656
           },
           {
             "path": "server.mjs",
@@ -3130,8 +3130,8 @@
           },
           {
             "path": "core.mjs",
-            "sha256": "eb0eb9662d4e649c33ed47b1739a93f6eca4d8616e1e9b77a27e25a76d6271f0",
-            "bytes": 34601
+            "sha256": "9ab97e033afde995abe8177eae2ae86d719553c65293613ac95cc5ecbf3872e7",
+            "bytes": 42067
           },
           {
             "path": "client.js",
@@ -3151,9 +3151,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.2.1.zip",
-        "sha256": "d28dcc04c7cb06908e0fa5b0b48c94e35b786588c0bb599db0cf55a5356009b7",
-        "bytes": 117666
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.3.0.zip",
+        "sha256": "7b4f11fb3ec4e1628ac2a9c444583ec07ebf8f680aa9cd32d9415ef388893e21",
+        "bytes": 125867
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-calendar/README.md"
     },
@@ -3170,7 +3170,7 @@
         },
         "id": "modern-intimacy-tracker",
         "name": "Modern Intimacy Tracker",
-        "version": "0.1.13",
+        "version": "0.1.14",
         "description": "Keeps intimate-scene continuity for your persona and the characters: position, clothing out of place, arousal and fatigue as stages, release and refractory, supplies and when they were last intimate. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3198,18 +3198,18 @@
           },
           {
             "path": "server.mjs",
-            "sha256": "6810bb15e9c29c4b4c9706be3a91f633e77e1b2663e30e0d73effe9035d0193e",
-            "bytes": 27365
+            "sha256": "60fce573a8fb6be65d4335465af68617f9e4dfebf53589abd4ed9eec5d86926a",
+            "bytes": 27542
           },
           {
             "path": "core.mjs",
-            "sha256": "7dfbcd5a9a4818a0eec66210f65fca6b3b362e11098057700c2c372e9a6bc5b7",
-            "bytes": 80351
+            "sha256": "63fe3d469874a6ae1ae94905731d2ce7a08c5becacec622bae0bd96fce1cb089",
+            "bytes": 83267
           },
           {
             "path": "client.js",
-            "sha256": "05a304c8f148b622dfa42466428ad311ffc5d4ab2dafb967a647e244029cc78c",
-            "bytes": 81076
+            "sha256": "9d7bde1a2810fb62dcd5568d3574947d445e289e5a04d9e2b9f69f569c38cab1",
+            "bytes": 81066
           }
         ],
         "permissions": [
@@ -3224,9 +3224,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-intimacy-tracker-0.1.13.zip",
-        "sha256": "1b7e5c5c123b8f1a40f78a691cf7551e88d3631deea5fca2dc6aaea3bed21f38",
-        "bytes": 200329
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-intimacy-tracker-0.1.14.zip",
+        "sha256": "37348acfd1fbedd5b90639fceef04d14b3397e5ad58dacbd6f712f8dacb1ab1c",
+        "bytes": 203412
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-intimacy-tracker/README.md"
     },

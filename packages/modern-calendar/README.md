@@ -25,6 +25,21 @@ It needs no other tracker, and it can take the place of World State. See [Instea
 - Each reply's changes belong to it. Swiping to another reply, or deleting it, takes that reply's changes away, as Marinara's own trackers do. Your own edits stay.
 - **Week** opens a seven-day view from the story date, with everyone's routines and plans side by side.
 
+## How the clock runs
+
+Story time passes with every reply. The calendar agent estimates how long the newest messages took in the story, and the calendar moves the time on by that much:
+
+- A few lines of talk move the clock a few minutes. A meal moves it about an hour, and a night's sleep moves it to the morning.
+- A jump the story states, such as "an hour later" or "a week later", moves it that far.
+- Past midnight, the date or weekday turns over.
+- A time written as a word, such as "evening", stays a word until the part of the day changes. Then it reads "night", "morning" and so on. A clock time such as "18:40" counts on in minutes.
+- When the chat names a date, weekday or time, the calendar uses it. It never moves the clock backwards: an earlier time within three hours is ignored, and one further back counts as the next day.
+- **Lock** the time to hold it where it is.
+
+Swiping or deleting a reply takes its time away too. Setting the time yourself in the panel takes your value as written.
+
+The calendar also keeps a running count of story minutes for the whole story. Other trackers, such as Modern Intimacy Tracker, read it to tell how long ago something happened, even when the story has no date.
+
 ## Instead of World State
 
 The calendar keeps the same five fields as Marinara's **World State** tracker: date, time, location, weather and temperature. It updates them in the same agent call as the plans and routines, so you can remove World State from the chat and save its call.

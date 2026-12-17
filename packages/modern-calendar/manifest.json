@@ -10,7 +10,7 @@
   },
   "id": "modern-calendar",
   "name": "Modern Calendar",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "One calendar for your persona and the characters: the story date, time, place and weather, plans, birthdays and weekly routines, shared by the chats of a story, all in one agent call. Takes the place of World State. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
   "engine": {
     "min": "2.5.0",
@@ -33,8 +33,8 @@
   "files": [
     {
       "path": "agents.json",
-      "sha256": "f742c1b586c547c473270d69063075700d8f08d6efe3f97a410e5b4943c26427",
-      "bytes": 6921
+      "sha256": "96ec91b122702270c7fb8423047651ae9703aa122d93140f344411e9c47e808e",
+      "bytes": 7656
     },
     {
       "path": "server.mjs",
@@ -43,8 +43,8 @@
     },
     {
       "path": "core.mjs",
-      "sha256": "eb0eb9662d4e649c33ed47b1739a93f6eca4d8616e1e9b77a27e25a76d6271f0",
-      "bytes": 34601
+      "sha256": "9ab97e033afde995abe8177eae2ae86d719553c65293613ac95cc5ecbf3872e7",
+      "bytes": 42067
     },
     {
       "path": "client.js",

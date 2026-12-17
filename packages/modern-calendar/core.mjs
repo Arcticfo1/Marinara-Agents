@@ -11,6 +11,11 @@
 //
 // The story clock also holds the scene's place, weather and temperature, so the calendar can stand in for World State
 // in one call. The author can lock any of the five fields for one chat; the agent then leaves that field alone.
+//
+// The clock runs. Each reply the agent reports how many story minutes the newest messages took ("elapsed"), and the
+// calendar moves the time on by that much, turning the day over at midnight. Every clock version also carries
+// `storyMinutes`, a count that never goes down, which other trackers use to tell how much story time has passed
+// (see plan/modern-calendar-running-clock.md).
 
 export const PACKAGE_ID = "modern-calendar";
 export const DOCUMENT_KIND = "modern-calendar";
@@ -34,7 +39,14 @@ export const LIMITS = Object.freeze({
   promptRoutines: 8,
   world: 80,
   yearlyDays: 14,
+  // A clock version is written every reply, so a chat keeps more of them than an entry does.
+  clockVersions: 60,
+  // The most story time one reply can move the clock: ten years.
+  elapsed: 5_256_000,
 });
+
+/** Story minutes a reply counts when the agent doesn't say. */
+export const DEFAULT_ELAPSED = 2;
 
 /** The story clock fields the author can lock. */
 export const WORLD_FIELDS = Object.freeze(["date", "time", "location", "weather", "temperature"]);
@@ -172,6 +184,42 @@ export function timeSortKey(time) {
   return 1440;
 }
 
+const CLOCK_TIME = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/iu;
+
+/** True for a time on the clock ("18:40", "7pm"), false for a word such as "evening". */
+function isClockTime(time) {
+  const match = CLOCK_TIME.exec(clean(time, LIMITS.time));
+  return Boolean(match && (match[2] !== undefined || match[3]));
+}
+
+/** Minutes after midnight a time names, exact for "18:40" and rough for "evening"; null when it names none. */
+export function minuteOf(time) {
+  const minutes = timeSortKey(time);
+  return minutes >= 1440 ? null : minutes;
+}
+
+// Upper bounds of the parts of the day, for a time kept as a word.
+const PERIODS = [[300, "night"], [420, "early morning"], [690, "morning"], [810, "midday"], [1020, "afternoon"],
+  [1260, "evening"], [1440, "night"]];
+const periodOf = (minute) => PERIODS.find(([end]) => minute < end)[1];
+
+/**
+ * How a time reads once the clock has moved to `minute`. A clock time stays a clock time, in the same 12- or 24-hour
+ * style. A word stays as written while the part of the day is the same, and becomes the new part of the day after.
+ */
+export function timeLabel(previous, minute) {
+  const hours = Math.floor(minute / 60);
+  const minutes = String(minute % 60).padStart(2, "0");
+  if (isClockTime(previous)) {
+    if (!/am|pm/iu.test(previous)) return `${String(hours).padStart(2, "0")}:${minutes}`;
+    return `${hours % 12 || 12}:${minutes} ${hours < 12 ? "am" : "pm"}`;
+  }
+  const before = minuteOf(previous);
+  return before !== null && periodOf(before) === periodOf(minute) ? previous : periodOf(minute);
+}
+
+const shiftWeekday = (day, days) => WEEKDAYS[(WEEKDAYS.indexOf(day) + (days % 7)) % 7];
+
 // ── Entries ──
 
 function normalizeWho(input) {
@@ -305,7 +353,86 @@ function clockOf(raw) {
   const date = isIsoDate(raw?.date) ? raw.date : null;
   const clock = { date, day: date ? weekdayOf(date) : normalizeWeekday(raw?.day), time: clean(raw?.time, LIMITS.time) };
   for (const field of PLACE_FIELDS) clock[field] = clean(raw?.[field], LIMITS.world);
+  // The running minute of the day: exact even while the time reads as a word. Older versions work it out from the time.
+  const minute = raw?.minuteOfDay;
+  clock.minuteOfDay = Number.isInteger(minute) && minute >= 0 && minute < 1440 ? minute : minuteOf(clock.time);
+  const run = raw?.storyMinutes;
+  clock.storyMinutes = typeof run === "number" && Number.isFinite(run) && run >= 0 ? Math.round(run) : null;
   return clock;
+}
+
+/** Where this chat's count starts when it has none yet: the furthest any other chat of the story has got, or 0. */
+function groupStart(document, chatId) {
+  let start = 0;
+  for (const [otherId, versions] of Object.entries(document.clocks)) {
+    if (otherId === chatId || !Array.isArray(versions)) continue;
+    for (const version of versions) {
+      const run = version?.storyMinutes;
+      if (typeof run === "number" && Number.isFinite(run) && run > start) start = Math.round(run);
+    }
+  }
+  return start;
+}
+
+/** Whole days from one clock to the next: by date, else by weekday, else 0. */
+function dayGap(before, after) {
+  if (before.date && after.date) return daysBetween(before.date, after.date);
+  if (before.day && after.day) return (WEEKDAYS.indexOf(after.day) - WEEKDAYS.indexOf(before.day) + 7) % 7;
+  return 0;
+}
+
+/** Story minutes between two clocks, or null when they don't say. */
+export function clockGap(before, after) {
+  const days = dayGap(before, after);
+  const timed = before.minuteOfDay !== null && after.minuteOfDay !== null;
+  if (!timed && days === 0) return null;
+  return days * 1440 + (timed ? after.minuteOfDay - before.minuteOfDay : 0);
+}
+
+/** Move a clock on by `minutes`, turning the day over at midnight. Locked fields stay. */
+export function advanceClock(clock, minutes, locked = []) {
+  const next = { ...clock };
+  const timeMoves = clock.minuteOfDay !== null && !locked.includes("time");
+  const total = timeMoves ? clock.minuteOfDay + minutes : 0;
+  const days = timeMoves ? Math.floor(total / 1440) : Math.floor(minutes / 1440);
+  if (timeMoves) {
+    next.minuteOfDay = total % 1440;
+    next.time = timeLabel(clock.time, next.minuteOfDay);
+  }
+  if (days > 0 && !locked.includes("date")) {
+    if (clock.date) {
+      next.date = addDays(clock.date, days);
+      next.day = weekdayOf(next.date);
+    } else if (clock.day) next.day = shiftWeekday(clock.day, days);
+  }
+  return next;
+}
+
+/**
+ * Fix the minute of the day after the agent named a time. The clock never runs backwards: an earlier time on the
+ * same day is a slip when it's within three hours, and the next day when it's further back ("01:00" after "23:00").
+ */
+function settleTime(before, after, locked) {
+  const next = { ...after, minuteOfDay: after.time === before.time ? before.minuteOfDay : minuteOf(after.time) };
+  const sameDay = after.date === before.date && after.day === before.day;
+  if (!sameDay || next.minuteOfDay === null || before.minuteOfDay === null || next.minuteOfDay >= before.minuteOfDay) {
+    return next;
+  }
+  if (before.minuteOfDay - next.minuteOfDay <= 180 || locked.includes("date")) {
+    return { ...next, time: before.time, minuteOfDay: before.minuteOfDay };
+  }
+  if (next.date) {
+    next.date = addDays(next.date, 1);
+    next.day = weekdayOf(next.date);
+  } else if (next.day) next.day = shiftWeekday(next.day, 1);
+  return next;
+}
+
+/** The agent's "elapsed": whole story minutes, or the default when it's missing or not a number. */
+function elapsedOf(value) {
+  const minutes = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes < 0) return DEFAULT_ELAPSED;
+  return Math.min(Math.round(minutes), LIMITS.elapsed);
 }
 
 /** The fields the author locked for this chat, as a list in WORLD_FIELDS order. */
@@ -362,6 +489,8 @@ const storedClock = (clock) => ({
   location: clock.location,
   weather: clock.weather,
   temperature: clock.temperature,
+  minuteOfDay: clock.minuteOfDay ?? null,
+  storyMinutes: clock.storyMinutes ?? null,
 });
 
 function compareEntries(left, right) {
@@ -484,8 +613,14 @@ export function applyUserAction(data, chatId, messages, action, { now = new Date
       for (const field of ["time", ...PLACE_FIELDS]) {
         if (typeof action[field] === "string") clock[field] = clean(action[field], field === "time" ? LIMITS.time : LIMITS.world);
       }
+      // The author's time is taken as written. The running count moves on by the difference when it can be worked
+      // out and is forward, and otherwise stays, so it never goes down.
+      const before = resolved.clock;
+      if (clock.time !== before.time) clock.minuteOfDay = minuteOf(clock.time);
+      const start = before.storyMinutes ?? groupStart(document, chatId);
+      clock.storyMinutes = start + Math.max(0, clockGap(before, clock) ?? 0);
       const versions = Array.isArray(document.clocks[chatId]) ? document.clocks[chatId] : [];
-      document.clocks[chatId] = [...versions, { ...storedClock(clock), source: null, at: now }].slice(-LIMITS.versions);
+      document.clocks[chatId] = [...versions, { ...storedClock(clock), source: null, at: now }].slice(-LIMITS.clockVersions);
       return { document, id: null };
     }
     case "lockField": {
@@ -530,27 +665,42 @@ export function applyAgentChanges(data, chatId, messages, changes, { aliases = {
   if (!isRecord(changes)) fail("The calendar result must be a JSON object.", { code: "invalid_agent_result", statusCode: 502 });
   const source = currentSource(chatId, messages);
   const document = pruneDocument(data, chatId, messages);
-  const summary = { added: 0, updated: 0, removed: 0, clock: false, changedFields: [], skippedLocked: 0, rejected: 0 };
+  const summary = { added: 0, updated: 0, removed: 0, clock: false, changedFields: [], elapsed: 0, skippedLocked: 0, rejected: 0 };
   if (!source) return { document, summary };
   const resolved = resolveCalendar(document, chatId, messages);
   const byId = new Map(resolved.entries.map((entry) => [entry.id, entry]));
   const mapWho = (who) => (Array.isArray(who) ? who.map((person) => aliases[clean(person, LIMITS.name)] ?? person) : who);
   const version = (fields, extra = {}) => ({ ...fields, ...extra, source, at: now });
 
-  if (isRecord(changes.clock) || isRecord(changes.world)) {
+  {
+    // The clock runs every reply. A date, weekday or time the agent names sets it, and the count moves by the
+    // difference; otherwise it moves on by the agent's "elapsed".
     const before = resolved.clock;
     const change = { ...(isRecord(changes.clock) ? changes.clock : {}) };
     for (const field of PLACE_FIELDS) delete change[field];
     if (isRecord(changes.world)) for (const field of PLACE_FIELDS) change[field] = changes.world[field];
     const requested = WORLD_FIELDS.filter((field) => (field === "date" ? change.date ?? change.day : change[field]) != null);
     summary.skippedLocked += requested.filter((field) => resolved.locks.includes(field)).length;
-    const after = mergeClock(before, change, resolved.locks);
-    summary.changedFields = changedFields(before, after);
-    if (summary.changedFields.length > 0) {
-      const versions = Array.isArray(document.clocks[chatId]) ? document.clocks[chatId] : [];
-      document.clocks[chatId] = [...versions, { ...storedClock(after), source, at: now }].slice(-LIMITS.versions);
+    const elapsed = elapsedOf(changes.elapsed);
+    const moved = (clock) => clock.date !== before.date || clock.day !== before.day || clock.time !== before.time;
+    let after = mergeClock(before, change, resolved.locks);
+    if (moved(after)) after = settleTime(before, after, resolved.locks);
+    let minutes = elapsed;
+    if (moved(after)) {
+      const gap = clockGap(before, after);
+      // A weekday alone can't show whole weeks, so "a week later" without a date keeps the agent's count.
+      if (gap !== null && gap >= 0) minutes = !after.date && elapsed >= 10080 ? Math.max(gap, elapsed) : gap;
+    } else if (elapsed > 0) {
+      after = advanceClock(after, elapsed, resolved.locks);
     }
-    summary.clock = summary.changedFields.length > 0;
+    after.storyMinutes = (before.storyMinutes ?? groupStart(document, chatId)) + minutes;
+    summary.changedFields = changedFields(before, after);
+    summary.elapsed = minutes;
+    if (summary.changedFields.length > 0 || after.storyMinutes !== before.storyMinutes) {
+      const versions = Array.isArray(document.clocks[chatId]) ? document.clocks[chatId] : [];
+      document.clocks[chatId] = [...versions, { ...storedClock(after), source, at: now }].slice(-LIMITS.clockVersions);
+      summary.clock = true;
+    }
   }
 
   const additions = [

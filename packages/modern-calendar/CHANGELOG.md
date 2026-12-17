@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 — 2026-12-17
+
+- The story clock now runs. Each reply, the calendar agent reports how many story minutes the newest messages took, and the calendar moves the time on by that much. Past midnight the date or weekday turns over. A few lines of talk move it a few minutes, a meal about an hour, and "the next morning" to the morning. Before, the time stayed put unless the chat named a new one.
+- A time written as a word, such as "evening", stays a word and changes to "night" once enough time has passed. A clock time such as "18:40" keeps counting in minutes.
+- The agent no longer moves the clock backwards by naming an earlier time of day. An earlier time within three hours is ignored; one further back is read as the next day.
+- The calendar keeps a running count of story minutes. Modern Intimacy Tracker 0.1.14 reads it to tell how long ago something happened when the story has no dated calendar.
+- If a reply gives no estimate, the clock moves two minutes.
+
 ## 0.2.1 — 2026-12-14
 
 - The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.

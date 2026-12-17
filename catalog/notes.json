@@ -592,6 +592,12 @@
     "modern-calendar": {
       "versions": [
         {
+          "version": "0.3.0",
+          "date": "2026-12-17",
+          "notes": "- The story clock now runs. Each reply, the calendar agent reports how many story minutes the newest messages took, and the calendar moves the time on by that much. Past midnight the date or weekday turns over. A few lines of talk move it a few minutes, a meal about an hour, and \"the next morning\" to the morning. Before, the time stayed put unless the chat named a new one.\n- A time written as a word, such as \"evening\", stays a word and changes to \"night\" once enough time has passed. A clock time such as \"18:40\" keeps counting in minutes.\n- The agent no longer moves the clock backwards by naming an earlier time of day. An earlier time within three hours is ignored; one further back is read as the next day.\n- The calendar keeps a running count of story minutes. Modern Intimacy Tracker 0.1.14 reads it to tell how long ago something happened when the story has no dated calendar.\n- If a reply gives no estimate, the clock moves two minutes.",
+          "highlight": true
+        },
+        {
           "version": "0.2.1",
           "date": "2026-12-14",
           "notes": "- The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.",
@@ -613,6 +619,12 @@
     },
     "modern-intimacy-tracker": {
       "versions": [
+        {
+          "version": "0.1.14",
+          "date": "2026-12-16",
+          "notes": "- Ready for a running story clock from Modern Calendar. When the calendar's clock includes a story-minute count, last intimate shows \"3 days ago\" without a dated calendar, and time between replies counts by it. The calendar doesn't write it yet, so nothing changes until it does.\n- Last intimate can be typed as a time ago, such as \"3 days ago\", \"a week ago\" or \"yesterday\", counted back from the story time now.",
+          "highlight": false
+        },
         {
           "version": "0.1.13",
           "date": "2026-12-16",
