@@ -134,6 +134,39 @@ test("the built-in tracker's outfit text goes to the agent once to sort into slo
   assert.equal(context.here.c1.previousOutfit, "Denim jacket, white tee, jeans");
 });
 
+test("an empty list never strips a slot that has clothes; the model can still change or mark pieces off", () => {
+  const dressed = turn([], { people: { c1: { outfit: { outerwear: ["Denim jacket"], top: ["Grey hoodie"], bottom: ["Jeans"], footwear: ["Trainers"] } } } }).people;
+  const next = turn(dressed, { people: { c1: { outfit: { outerwear: ["Denim jacket [off: over the chair]"], top: [], bottom: [], footwear: [], legwear: [] } } } }).people;
+  const slots = outfitOf(next[0].rows).slots;
+  assert.equal(slots.outerwear.pieces[0].state, "off");
+  assert.equal(slots.top.pieces[0].item, "Grey hoodie");
+  assert.equal(slots.bottom.pieces[0].item, "Jeans");
+  assert.equal(slots.footwear.pieces[0].item, "Trainers");
+  assert.equal(slots.legwear.pieces.length, 0);
+  const changed = applyPersonUpdates(next[0].rows, { outfit: { top: ["Pyjama top"] } }).rows;
+  assert.equal(outfitOf(changed).slots.top.pieces[0].item, "Pyjama top");
+});
+
+test("the built-in outfit is kept even when the agent writes nothing, so it outlasts the built-in clearing it", () => {
+  const native = [{ characterId: "mira1", name: "Mira", outfit: "Denim jacket, white tee, jeans" }];
+  const first = turn([], {}, { native }).people;
+  assert.equal(outfitOf(first[0].rows).value, "Denim jacket, white tee, jeans");
+  const cleared = [{ characterId: "mira1", name: "Mira", outfit: null }];
+  const context = agentContext(buildRoster({ people: first, cards: [mira], native: cleared }), { settings });
+  assert.equal(context.here.c1.previousOutfit, "Denim jacket, white tee, jeans");
+  const sorted = turn(first, { people: { c1: { outfit: { outerwear: ["Denim jacket"], top: ["White tee"], bottom: ["Jeans"] } } } }, { native: cleared }).people;
+  assert.equal(outfitOf(sorted[0].rows).previous, "");
+  assert.equal(outfitOf(sorted[0].rows).value, "Denim jacket; White tee; Jeans");
+});
+
+test("a built-in row that carries only the card's name still counts as that card, not a second NPC", () => {
+  const roster = buildRoster({ cards: [mira], native: [{ characterId: "npc-7f3", name: "mira", outfit: "Red dress" }] });
+  assert.deepEqual(roster.map((entry) => [entry.ref, entry.here]), [["c1", true]]);
+  assert.equal(agentContext(roster, { settings }).here.c1.previousOutfit, "Red dress");
+  const upper = buildRoster({ cards: [mira], native: [{ characterId: "MIRA1", name: "Mira" }] });
+  assert.equal(upper[0].here, true);
+});
+
 test("the card text goes to the agent only while the outfit is empty and nothing else can fill it", () => {
   const cardText = new Map([["mira1", "Mira wears a grey hoodie."]]);
   assert.equal(agentContext(buildRoster({ cards: [mira] }), { settings, cardText }).here.c1.card, "Mira wears a grey hoodie.");

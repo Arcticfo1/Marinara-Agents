@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 — 2026-12-17
+
+- Outfits no longer lose pieces on the next turn. The prompt now treats everything already in the tracker, including what you typed in, as settled, and the tracker ignores a reply that would empty a slot that has clothes in it. Pieces taken off stay listed as off.
+- Outfits from the built-in Character Tracker are now kept on the first turn, even when the model doesn't sort them into slots straight away. Before, they could be lost once the built-in tracker cleared its outfit field.
+- A built-in tracker row that carries only a card character's name now counts as that character, instead of a second NPC.
+- The tracker's reply can be longer (2000 tokens), so a scene with several characters isn't cut off.
+
 ## 0.1.0 — 2026-12-17
 
 First package version. Keeps each character's outfit in clothing slots, condition, sleep and food, activity, belongings and private thoughts, for card characters and NPCs, and gives them to the model every Roleplay turn.

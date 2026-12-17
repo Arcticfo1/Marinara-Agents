@@ -467,7 +467,11 @@ export function applyPersonUpdates(rows, updates, { wardrobe = null, off = new S
           skippedLocked += 1;
           continue;
         }
-        slots[slotId].pieces = parsePieces(raw);
+        const pieces = parsePieces(raw);
+        // Clothes don't vanish: a piece taken off stays in its slot as off. An empty list for a slot that has pieces is
+        // a model dropping what the newest messages didn't mention, so it is ignored. The author can still clear one.
+        if (pieces.length === 0 && slots[slotId].pieces.length > 0) continue;
+        slots[slotId].pieces = pieces;
       }
     }
     if (JSON.stringify(slots) !== JSON.stringify(current.slots)) {
@@ -476,6 +480,18 @@ export function applyPersonUpdates(rows, updates, { wardrobe = null, off = new S
     }
   }
   return { rows: next.filter(keepRow), changed, skippedLocked };
+}
+
+/** Rows with "text" kept as the outfit's one-line previous value, when the outfit has no pieces and none kept yet. */
+export function seedPreviousOutfit(rows, text) {
+  const value = clean(text).slice(0, LIMITS.value);
+  if (!value) return rows;
+  const current = outfitOf(rows);
+  if (current && (current.locked || hasPieces(current.slots) || current.previous)) return rows;
+  const slots = current ? current.slots : emptySlots();
+  const next = rows.filter((row) => row.id !== "outfit");
+  next.push(outfitRow(slots, value));
+  return next.sort((left, right) => rowOrder(left) - rowOrder(right));
 }
 
 // ── Remembered NPCs, one list per story ──
@@ -542,7 +558,13 @@ export function buildRoster({ people = [], cards = [], native = [], memory = emp
   const byKey = new Map();
   const nativeList = (Array.isArray(native) ? native : []).filter((entry) => isRecord(entry) && clean(entry.name));
   const nativeKnown = nativeList.length > 0;
-  const nativeByCard = new Map(nativeList.filter((entry) => typeof entry.characterId === "string").map((entry) => [entry.characterId, entry]));
+  const nativeByCard = new Map(nativeList.filter((entry) => typeof entry.characterId === "string").map((entry) => [entry.characterId.trim().toLowerCase(), entry]));
+  const cardIdSet = new Set(cards.map((card) => (typeof card?.id === "string" ? card.id.trim().toLowerCase() : "")).filter(Boolean));
+  // The built-in tracker keys card rows by card id; a row it hasn't handed over yet may only carry the card's name.
+  const nativeForCard = (card) =>
+    nativeByCard.get(card.id.trim().toLowerCase()) ??
+    nativeList.find((entry) => !cardIdSet.has(String(entry.characterId ?? "").trim().toLowerCase()) && clean(entry.name).toLowerCase() === clean(card.name).toLowerCase());
+  const claimedNative = new Set();
   const remembered = normalizeMemory(memory).people;
   const add = (entry) => {
     if (byKey.has(entry.key) || roster.length >= LIMITS.people + LIMITS.rememberedForAgent) return;
@@ -557,7 +579,8 @@ export function buildRoster({ people = [], cards = [], native = [], memory = emp
     if (typeof card?.id !== "string" || !card.id) continue;
     const key = cardKey(card.id);
     const person = saved.get(key);
-    const nativeEntry = nativeByCard.get(card.id);
+    const nativeEntry = nativeForCard(card);
+    if (nativeEntry) claimedNative.add(nativeEntry);
     add({
       key,
       kind: "card",
@@ -581,9 +604,8 @@ export function buildRoster({ people = [], cards = [], native = [], memory = emp
       saved: true,
     });
   }
-  const cardIds = new Set(cards.map((card) => card?.id));
   for (const entry of nativeList) {
-    if (cardIds.has(entry.characterId)) continue;
+    if (claimedNative.has(entry) || cardIdSet.has(String(entry.characterId ?? "").trim().toLowerCase())) continue;
     const memoryEntry = remembered.find((person) => (entry.characterId && person.nativeIds.includes(entry.characterId)) || person.key === npcKey(entry.name));
     const key = memoryEntry?.key ?? npcKey(entry.name);
     if (byKey.has(key)) continue;
@@ -705,6 +727,17 @@ export function applyAgentResult(roster, result, { settings, wardrobes = new Map
     const entry = byRef.get(ref);
     if (entry?.here) {
       entry.here = false;
+      changed += 1;
+    }
+  }
+
+  // The built-in tracker's outfit, kept as one line until it is sorted into slots, so it outlasts the built-in
+  // tracker clearing its own outfit field.
+  for (const entry of entries) {
+    if (!entry.here || offRowsFor(settings, entry.kind).has("outfit")) continue;
+    const seeded = seedPreviousOutfit(entry.rows, known(entry.native?.outfit));
+    if (seeded !== entry.rows) {
+      entry.rows = seeded;
       changed += 1;
     }
   }

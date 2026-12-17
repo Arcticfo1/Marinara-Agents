@@ -638,6 +638,12 @@
     "modern-character-tracker": {
       "versions": [
         {
+          "version": "0.1.1",
+          "date": "2026-12-17",
+          "notes": "- Outfits no longer lose pieces on the next turn. The prompt now treats everything already in the tracker, including what you typed in, as settled, and the tracker ignores a reply that would empty a slot that has clothes in it. Pieces taken off stay listed as off.\n- Outfits from the built-in Character Tracker are now kept on the first turn, even when the model doesn't sort them into slots straight away. Before, they could be lost once the built-in tracker cleared its outfit field.\n- A built-in tracker row that carries only a card character's name now counts as that character, instead of a second NPC.\n- The tracker's reply can be longer (2000 tokens), so a scene with several characters isn't cut off.",
+          "highlight": false
+        },
+        {
           "version": "0.1.0",
           "date": "2026-12-17",
           "notes": "First package version. Keeps each character's outfit in clothing slots, condition, sleep and food, activity, belongings and private thoughts, for card characters and NPCs, and gives them to the model every Roleplay turn.\n\n- Works alongside the built-in Character Tracker, which keeps who's present, mood, appearance and stats. The README has a lean prompt for it.\n- Thoughts go only to the speaking character when one of several characters answers.\n- A wardrobe for each character card, shared by every chat with that card.\n- The story remembers its NPCs' looks and last outfit, and reminds the model when one is named again.\n- Each reply and swipe keeps its own state. Rows and clothing slots can be locked per character; rows can be turned off for all card characters or all NPCs.",

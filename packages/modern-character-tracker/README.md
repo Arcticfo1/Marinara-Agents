@@ -11,6 +11,8 @@ It works alongside Marinara's built-in **Character Tracker**. The built-in track
 3. Keep the built-in **Character Tracker** in the chat, and give it the lean prompt below, so the two don't both track clothes and thoughts.
 4. Open the tracker window. The **Characters (Modern)** section shows a card for each character. Select a card's name to open or close it. The rerun button beside the header runs only this tracker again on the latest message.
 
+If you set up the tracker before version 0.1.1, open its agent settings and check **Max tokens**. Raise it to 2000 if it still says 900; a scene with several characters needs the room.
+
 This tracker also works without the built-in one. Every card character of the chat then counts as in the scene, unless the story shows them leaving.
 
 ### A lean prompt for the built-in Character Tracker
@@ -57,7 +59,9 @@ The outfit works as in Modern Persona Tracker: seven slots (Outerwear, Top, Bott
 
 Each card character has one wardrobe, shared by every chat with that card. Open **Wardrobe** at the bottom of the card. Save the current outfit under a name, save single pieces with the bookmark, put an outfit on with **Wear**, and star a default for chats that start without clothes shown. The tracker reads the wardrobe and puts a saved outfit on when the story says so; it never changes the wardrobe.
 
-When a chat starts and the story hasn't shown clothes, the tracker uses the starred outfit, or else the outfit described in the card. The first time it runs in a chat that already has outfits from the built-in tracker, it sorts that text into slots.
+When a chat starts and the story hasn't shown clothes, the tracker uses the starred outfit, or else the outfit described in the card. In a chat that already has outfits from the built-in tracker, the first turn keeps that text as the outfit, and the tracker sorts it into slots. It runs after a reply, so the panel stays empty until the first reply after you add it.
+
+The tracker keeps clothes as they are unless the story changes them. It never empties a slot that has clothes in it; to remove a piece for good, delete it in the panel.
 
 ## NPCs
 
