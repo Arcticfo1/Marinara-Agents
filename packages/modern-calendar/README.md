@@ -14,7 +14,7 @@ It needs no other tracker, and it can take the place of World State. See [Instea
 
 | Part | What it is | Who writes it |
 | --- | --- | --- |
-| Story time and place | The story's date, or just the weekday, the time of day, the location, the weather and the temperature. Each chat keeps its own. | The calendar, when the chat shows time passing or the scene moving. You can set them. |
+| Story time and place | The story's date, or just the weekday, the time of day, the location, the weather and the temperature. Each chat keeps its own. | The calendar, when the chat shows time passing or the scene moving. You can set them; in the panel you pick a full date. |
 | Events | Plans, appointments, dates and deadlines on a day, with who takes part. | The calendar, once a plan is agreed. You can add, edit, mark done, lock and delete them. |
 | Birthdays and anniversaries | Dates that come back every year. | The calendar, when the chat mentions one. You can add, edit, lock and delete them. |
 | Routines | What someone usually does on certain weekdays, such as a work shift or a class. | The calendar, when the chat states a habit. You can add them, or import a character's Conversation schedule. |

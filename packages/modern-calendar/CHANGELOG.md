@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2 — 2026-12-17
+
+- The story clock and event forms no longer offer a weekday on its own. Pick a date; the year in the picker only sets the weekday. A clock or event the agent saved with only a weekday keeps it until you pick a date.
+- The agent writes the location out to the city, such as "Luca's flat, Old Town, Zurich", and adds the country or state once the story leaves the one it started in. For a calendar agent added before this version, reset its prompt to the default to get this.
+
 ## 0.4.1 — 2026-12-17
 
 - Running the calendar again on the same reply no longer adds more time. The rerun button, rerunning agents, or anything else that runs the calendar twice on one reply now redoes that reply's changes from the turn before it, so the clock, places and entries come out the same as one run would give. Swiping to a new reply or deleting one already worked this way.

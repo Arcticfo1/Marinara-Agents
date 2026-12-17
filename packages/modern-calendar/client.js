@@ -821,25 +821,17 @@
 
     renderClockForm() {
       const draft = this._form.draft;
-      const dayDisabled = Boolean(draft.date);
       const form = h("form", { "aria-label": "Story date and time" });
-      const day = h("select", { "aria-label": "Weekday", disabled: dayDisabled },
-        h("option", { value: "" }, "—"), WEEKDAYS.map((name) => h("option", { value: name }, name)));
-      day.value = dayDisabled ? "" : draft.day;
-      day.addEventListener("change", () => {
-        draft.day = day.value;
-      });
+      // A date only. An older clock that knows just a weekday keeps it until a date is picked.
       const date = h("input", { type: "date", value: draft.date, "aria-label": "Story date" });
       date.addEventListener("input", () => {
         draft.date = date.value;
-        day.disabled = Boolean(date.value);
-        if (date.value) day.value = "";
       });
       const time = h("input", { type: "text", value: draft.time, maxlength: LIMITS.time, placeholder: "18:40, evening…", "aria-label": "Story time of day" });
       time.addEventListener("input", () => {
         draft.time = time.value;
       });
-      const placeInputs = [["location", "Location", "Luca's flat, Old Town"], ["weather", "Weather", "Light rain"], ["temperature", "Temperature", "9°C"]]
+      const placeInputs = [["location", "Location", "Luca's flat, Old Town, Zurich"], ["weather", "Weather", "Light rain"], ["temperature", "Temperature", "9°C"]]
         .map(([field, label, placeholder]) => {
           const input = h("input", { type: "text", value: draft[field], maxlength: LIMITS.world, placeholder, "aria-label": label });
           input.addEventListener("input", () => {
@@ -849,9 +841,7 @@
         });
       form.append(
         h("p", { class: "label" }, "Story time and place"),
-        h("div", { class: "field-row" },
-          h("label", { class: "field" }, h("span", { class: "small muted" }, "Date"), date),
-          h("label", { class: "field" }, h("span", { class: "small muted" }, "Or weekday only"), day)),
+        h("label", { class: "field" }, h("span", { class: "small muted" }, "Date"), date),
         h("p", { class: "small muted", style: "margin:0" }, "The year only fixes the weekday. The calendar and the model never see it."),
         h("label", { class: "field" }, h("span", { class: "small muted" }, "Time"), time),
         ...placeInputs,
@@ -918,21 +908,12 @@
         form.append(h("div", { class: "field" }, h("span", { class: "small muted" }, "Days"), days),
           h("label", { class: "field" }, h("span", { class: "small muted" }, "Time"), time));
       } else {
-        const day = h("select", { "aria-label": "Weekday", disabled: Boolean(draft.date) },
-          h("option", { value: "" }, "—"), WEEKDAYS.map((name) => h("option", { value: name }, name)));
-        day.value = draft.date ? "" : draft.day ?? "";
-        day.addEventListener("change", () => {
-          draft.day = day.value;
-        });
+        // A date only. An event the agent saved with just a weekday keeps it until a date is picked.
         const date = h("input", { type: "date", value: draft.date ?? "", "aria-label": "Date" });
         date.addEventListener("input", () => {
           draft.date = date.value;
-          day.disabled = Boolean(date.value);
-          if (date.value) day.value = "";
         });
-        form.append(h("div", { class: "field-row" },
-          h("label", { class: "field" }, h("span", { class: "small muted" }, "Date"), date),
-          h("label", { class: "field" }, h("span", { class: "small muted" }, "Or weekday"), day)),
+        form.append(h("label", { class: "field" }, h("span", { class: "small muted" }, "Date"), date),
         h("label", { class: "field" }, h("span", { class: "small muted" }, "Time"), time));
       }
 
