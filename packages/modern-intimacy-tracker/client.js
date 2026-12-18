@@ -1366,11 +1366,11 @@
     }
 
     renderStorySettings(data) {
-      const separate = el("input", { type: "checkbox", id: "separate", checked: Boolean(data.settings?.separate), on: { change: (event) => void this.act({ type: "separate", on: event.target.checked }) } });
+      const share = el("input", { type: "checkbox", id: "share", checked: data.settings?.separate === false, on: { change: (event) => void this.act({ type: "separate", on: !event.target.checked }) } });
       const intimate = el("input", { type: "checkbox", id: "intimate-off", checked: data.settings?.promptIntimateWhenOff !== false, on: { change: (event) => void this.act({ type: "settings", promptIntimateWhenOff: event.target.checked }) } });
       return this.details("settings", "Settings", [
-        el("label", { class: "check small", htmlFor: "separate" }, separate, "Keep this story's supplies and last-intimate records separate"),
-        el("p", { class: "note", text: "Profiles and custom fields stay shared either way." }),
+        el("label", { class: "check small", htmlFor: "share" }, share, "Share this story's supplies and last-intimate records with other stories"),
+        el("p", { class: "note", text: "Off: this story keeps its own lists. On: it uses one list with every other story that shares. Switching changes which list is shown; nothing is copied. Profiles and custom fields are always shared, by card and persona." }),
         el("label", { class: "check small", htmlFor: "intimate-off" }, intimate, "Tell the model when they were last intimate while intimate mode is off"),
       ], { label: true });
     }

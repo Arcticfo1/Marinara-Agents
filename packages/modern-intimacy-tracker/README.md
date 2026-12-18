@@ -138,7 +138,11 @@ If the outfit names something that isn't worn, such as an item the other tracker
 
 To fix a time, click **Edit** on the entry and type the story time, such as "Friday, 11 pm" or "2025-03-07, 22:10", or how long ago it was, such as "3 days ago", "a week ago" or "yesterday". A time ago is counted back from the story time now. To start a story with a couple who already have a history, click **Add last intimate**: pick one person, or two or more for each pair among them, type when, and click **Add**.
 
-Both lists are shared by every chat. Turn on **Keep this story's supplies and last-intimate records separate** under **Settings** to give a story its own lists. Profiles and custom fields stay shared either way.
+Each story keeps its own supplies and last-intimate lists. A story is a Marinara chat group, or a single chat that isn't in one. To use one list across several stories, turn on **Share this story's supplies and last-intimate records with other stories** under **Settings** in each of them. Switching only changes which list is shown; nothing is copied. A story that already had last-intimate records before 0.1.17 keeps using the shared list until you switch it off. Profiles and custom fields are always shared.
+
+The panel lists last intimate only for people in the chat, so records about people from another story stay out of view, and the model only hears about pairs who are both in the chat.
+
+People are told apart by their card and persona, not their name: a character is their character card, your persona is the persona, and a character the story adds without a card is known by name. Two variants of one character on separate cards or personas are separate people, with their own profiles and records. The same card in two stories is the same person, which is why each story keeps its own records.
 
 ### Story time without a date
 

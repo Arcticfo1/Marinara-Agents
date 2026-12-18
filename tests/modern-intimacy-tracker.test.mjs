@@ -14,6 +14,7 @@ import {
   clockBefore,
   changePoints,
   clockFrom,
+  chatIntimate,
   clockFromText,
   collapseIntimate,
   currentAnchor,
@@ -21,6 +22,7 @@ import {
   emptyChatState,
   emptyPerson,
   hasSource,
+  isSeparate,
   normalizeProfile,
   peopleRefs,
   personaRows,
@@ -570,12 +572,18 @@ test("server: a full turn reads the other trackers, saves the scene and feeds th
   assert.ok(off.intimate.some((entry) => entry.key === "pair:char:ken|persona:ava"));
   assert.equal(off.people.find((person) => person.key === "char:ken").profile.responsiveness, 1.5);
 
-  // Keep this story separate: its supplies move to a document of its own, starting empty.
-  const separate = (await fake.call("POST", "/chats/:chatId/actions", { chatId: "c1" }, { type: "separate", on: true }))
+  // A story keeps its own lists by default. Sharing with other stories shows the shared list, empty here; switching back
+  // brings this story's own lists back. Profiles stay shared either way.
+  assert.equal(off.settings.separate, true);
+  const shared = (await fake.call("POST", "/chats/:chatId/actions", { chatId: "c1" }, { type: "separate", on: false }))
     .payload;
-  assert.equal(separate.settings.separate, true);
-  assert.equal(separate.supplies.length, 0);
-  assert.equal(separate.people.find((person) => person.key === "char:ken").profile.responsiveness, 1.5);
+  assert.equal(shared.settings.separate, false);
+  assert.equal(shared.supplies.length, 0);
+  assert.equal(shared.people.find((person) => person.key === "char:ken").profile.responsiveness, 1.5);
+  const own = (await fake.call("POST", "/chats/:chatId/actions", { chatId: "c1" }, { type: "separate", on: true }))
+    .payload;
+  assert.equal(own.settings.separate, true);
+  assert.equal(own.supplies.length, 1);
 });
 
 test("last-intimate entries keep the names, so another chat can show who it was", () => {
@@ -1108,9 +1116,41 @@ test("server: outfits come from Modern Character Tracker first, from before the 
     gameState: { presentCharacters: [{ characterId: "ken", name: "Ken", outfit: "White shirt; grey trousers" }] },
   };
   const prepared = await fake.service.prepareContext({ agent, context });
-  assert.deepEqual(prepared.people.map((entry) => entry.name), ["Ava", "Ken", "Dave"]);
-  await fake.service.finalizeResult({ agent, context, result: { success: true, type: "context_injection", data: { text: "{}" } } });
+  assert.deepEqual(
+    prepared.people.map((entry) => entry.name),
+    ["Ava", "Ken", "Dave"],
+  );
+  await fake.service.finalizeResult({
+    agent,
+    context,
+    result: { success: true, type: "context_injection", data: { text: "{}" } },
+  });
   const panel = (await fake.call("GET", "/chats/:chatId/state", { chatId: "c1" })).payload;
-  assert.deepEqual(panel.people.find((entry) => entry.key === "char:ken").outfit, { text: "Navy suit; brogues", source: "Modern Character Tracker" });
+  assert.deepEqual(panel.people.find((entry) => entry.key === "char:ken").outfit, {
+    text: "Navy suit; brogues",
+    source: "Modern Character Tracker",
+  });
   assert.equal(panel.people.find((entry) => entry.key === "npc:dave").outfit.text, "Hi-vis vest");
+});
+
+test("each story keeps its own records by default; one that already used the shared list keeps it until told otherwise", () => {
+  assert.equal(isSeparate({}, "group:new"), true);
+  const legacy = { intimate: { [`pair:${KEN}|${AVA}`]: { versions: [{ scope: "group:old", clock: null }] } } };
+  assert.equal(isSeparate(legacy, "group:old"), false);
+  assert.equal(isSeparate(legacy, "group:new"), true);
+  assert.equal(isSeparate({ ...legacy, separate: { "group:old": true } }, "group:old"), true);
+  assert.equal(isSeparate({ separate: { "group:new": false } }, "group:new"), false);
+});
+
+test("the panel shows last intimate only for people in the chat", () => {
+  const entries = [
+    { key: `pair:${KEN}|${AVA}`, people: [AVA, KEN], clock: { abs: 10, tod: null, label: "a" }, names: {} },
+    { key: `pair:char:other|${AVA}`, people: [AVA, "char:other"], clock: { abs: 5, tod: null, label: "b" }, names: {} },
+    { key: "person:char:other", people: ["char:other"], clock: { abs: 5, tod: null, label: "b" }, names: {} },
+  ];
+  assert.deepEqual(
+    chatIntimate(entries, [AVA, KEN]).map((entry) => entry.key),
+    [`pair:${KEN}|${AVA}`],
+  );
+  assert.deepEqual(chatIntimate(entries, ["persona:someone-else", KEN]), []);
 });

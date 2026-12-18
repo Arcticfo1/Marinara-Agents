@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.17 — 2026-12-18
+
+- Each story now keeps its own supplies and last-intimate lists by default. Sharing across stories is the option: **Share this story's supplies and last-intimate records with other stories** under **Settings**. A story that already had last-intimate records in the shared list keeps it until you switch it off.
+- The panel lists last intimate only for people in the chat, so records from other stories' people no longer show.
+
 ## 0.1.16 — 2026-12-17
 
 - Reads characters' and NPCs' outfits from Modern Character Tracker when it's installed, and falls back to the built-in Character Tracker. NPCs that only Modern Character Tracker has in the scene are included too.

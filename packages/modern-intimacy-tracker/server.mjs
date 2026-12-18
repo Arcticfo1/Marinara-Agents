@@ -17,7 +17,7 @@ import {
   applyGlobalSettings,
   applySharedChanges,
   calendarClock,
-  collapseIntimate,
+  chatIntimate,
   chatSettings,
   clockFrom,
   currentAnchor,
@@ -470,7 +470,7 @@ function createRepository(runtime) {
       people,
       fields: shared.resolved.fields,
       supplies: shared.resolved.supplies,
-      intimate: collapseIntimate(shared.resolved.intimate).map((entry) => ({
+      intimate: chatIntimate(shared.resolved.intimate, people.map((person) => person.key)).map((entry) => ({
         ...entry,
         names: entry.people.map((key) => names[key] ?? state.people[key]?.name ?? entry.names[key] ?? shared.resolved.profiles[key]?.name ?? "Someone from another chat"),
         ago: entry.scope === shared.scope && minutesSince(entry.clock, now) !== null ? agoLabel(minutesSince(entry.clock, now)) : "",

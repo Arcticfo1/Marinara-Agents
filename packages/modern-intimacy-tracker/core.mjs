@@ -792,7 +792,25 @@ export function storyScope(chat) {
   return groupId ? `group:${groupId}` : `chat:${chat?.id}`;
 }
 
-export const isSeparate = (globalData, scopeKey) => readShared(globalData).separate[scopeKey] === true;
+/**
+ * Whether a story keeps its own supplies and last-intimate records. Each story does by default; sharing with other
+ * stories is the opt-in. A story that already wrote last-intimate records to the shared list before 0.1.17, and has
+ * no setting of its own, keeps using it so its records don't vanish.
+ */
+export function isSeparate(globalData, scopeKey) {
+  const shared = readShared(globalData);
+  const setting = shared.separate[scopeKey];
+  if (setting === true || setting === false) return setting;
+  return !Object.values(shared.intimate).some(
+    (stored) => isRecord(stored) && Array.isArray(stored.versions) && stored.versions.some((version) => isRecord(version) && version.scope === scopeKey),
+  );
+}
+
+/** Last-intimate entries the panel shows in a chat: only those about people in it, so other stories' people stay out. */
+export function chatIntimate(intimate, keys) {
+  const here = new Set(keys);
+  return collapseIntimate(intimate).filter((entry) => entry.people.every((key) => here.has(key)));
+}
 
 function normalizeSource(source) {
   if (!isRecord(source)) return null;
@@ -983,8 +1001,8 @@ export function applyGlobalSettings(data, change) {
     document.fields = normalizeFields(change.fields, { strict: true });
   } else if (change.type === "separate") {
     if (typeof change.scope !== "string" || !change.scope) fail("That story is not valid.");
-    if (change.on === true) document.separate[change.scope] = true;
-    else delete document.separate[change.scope];
+    // Stored both ways: off means this story shares the list with other stories that do.
+    document.separate[change.scope] = change.on === true;
   } else fail("Unknown settings change.");
   return document;
 }

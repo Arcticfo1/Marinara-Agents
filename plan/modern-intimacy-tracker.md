@@ -157,6 +157,8 @@ How it stays in step:
   - a story timestamp, the chat, and a one-line note;
   - shown as a date and as "3 days ago" in story time.
 
+- **0.1.17 (2026-12-18):** the user flipped the default. Each story (chat group, or a lone chat) keeps its own supplies and last-intimate lists; sharing across stories is an opt-in per story. Stories that already wrote last-intimate records to the shared list keep it until switched. The panel lists only entries whose people are all in the chat. People are keyed by character card id, persona id, or (for NPCs without a card) name.
+
 ## Story time
 
 - Times come from Modern Calendar's per-chat story clock. Drift, refractory and fatigue recovery all run on the story time that passes between replies.
