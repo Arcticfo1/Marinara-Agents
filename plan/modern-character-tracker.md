@@ -178,3 +178,4 @@ It's possible, but the upkeep never stops. Two smaller changes could go to Pasta
 - Modern Intimacy Tracker 0.1.16 reads these outfits first. During an agent turn it reads the state from before the newest reply, because both trackers run side by side and its refs go by roster order.
 - Store art: the "people" glyph in the persona tracker's colours, drawn by a small script (no image tools on this Mac).
 - Not yet tried in Marinara.
+- 2026-12-17: the README's built-in prompt is now presence-only (name, emoji, mood; appearance, outfit and thoughts nulled; stats optional). Engine readers of the built-in list were checked: merged-group presence in tracker mode, other agents' tracker-data context, lorebook scope for non-chat cards, memory hints, combat's present list and Game mode. 2D Avatars, Expression Engine, Conversation Calls, World Maps and Long-Term Memory don't read it.

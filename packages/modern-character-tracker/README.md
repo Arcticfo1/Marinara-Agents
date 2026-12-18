@@ -2,36 +2,37 @@
 
 Keeps track of the characters in your Roleplay chats and gives their state to the model every turn. For each character it tracks the **Outfit**, piece by piece in clothing slots, plus **Condition**, **Sleep & food**, **Doing right now**, **Carrying** and private **Thoughts**. Each character card gets a **wardrobe** of saved outfits. Minor NPCs get a short entry, and the story **remembers** how they look, so someone who comes back looks the same. It works like Modern Persona Tracker, for everyone except your persona.
 
-It works alongside Marinara's built-in **Character Tracker**. The built-in tracker still decides who is in the scene and keeps mood, appearance and stats, because other parts of Marinara use that list: group chats that pick who's present, lorebooks and memory. This tracker takes over clothes, belongings, condition and thoughts.
+It works alongside Marinara's built-in **Character Tracker**. The built-in tracker still decides who is in the scene, because other parts of Marinara use that list: group chats that pick who's present, lorebooks, memory and other agents' context. With the prompt below it keeps only names, emoji and mood. This tracker takes over looks, clothes, belongings, condition and thoughts.
 
 ## Set up a chat
 
 1. Install **Modern Character Tracker** from **Agents**, then restart Marinara.
 2. Open **Chat Settings → Agents → Tracker Agents** and add **Modern Character Tracker**. Choose its connection. It runs in its own request: leave **Batch with other agents** off.
-3. Keep the built-in **Character Tracker** in the chat, and give it the lean prompt below, so the two don't both track clothes and thoughts.
+3. Keep the built-in **Character Tracker** in the chat, and give it the presence-only prompt below, so the two don't track the same things.
 4. Open the tracker window. The **Characters (Modern)** section shows a card for each character. Select a card's name to open or close it. The rerun button beside the header runs only this tracker again on the latest message.
 
 If you set up the tracker before version 0.1.1, open its agent settings and check **Max tokens**. Raise it to 2000 if it still says 900; a scene with several characters needs the room.
 
 This tracker also works without the built-in one. Every card character of the chat then counts as in the scene, unless the story shows them leaving.
 
-### A lean prompt for the built-in Character Tracker
+### A presence-only prompt for the built-in Character Tracker
 
-Open the built-in Character Tracker's settings in the chat and replace its prompt with this. It keeps presence, mood, appearance and stats, and clears the old outfit and thoughts once.
+Open the built-in Character Tracker's settings in the chat and replace its prompt with this. It still decides who is in the scene, so group chats, lorebooks, memory and other agents keep that list. It writes only a name, an emoji and a one-word mood. Its block in the main prompt shrinks to one short line per character, such as "😀 Mira (mood: tense)". The first time it runs, it clears the old appearance, outfit and thoughts.
 
 ```text
-When the host explicitly says "tracker_incremental_updates: supported", use incremental output for presentCharacters: {"updates": [rows], "removed": ["existing identity"]}. Include only added/changed rows and changed properties; omitted values stay unchanged. Omit untouched groups; return {} for no changes. Match exact existing names. Remove only explicitly retired rows; never change/remove locked rows. Prefer exact characterId, otherwise an unambiguous existing name. Existing stats/customFields contain only changed named values; preserve nested definitions.
+When the host explicitly says "tracker_incremental_updates: supported", use incremental output for presentCharacters: {"updates": [rows], "removed": ["existing identity"]}. Include only added/changed rows and changed properties; omitted values stay unchanged. Omit untouched groups; return {} for no changes. Match exact existing names. Remove only explicitly retired rows; never change/remove locked rows. Prefer exact characterId, otherwise an unambiguous existing name.
 Without that host marker, return the full presentCharacters array.
 
-Track NPCs and party members present in the scene after the latest assistant message. Do NOT include the player's {{user}}.
-Respond ONLY with valid JSON: {"presentCharacters": [{"characterId": "ID or name", "name": "display name", "emoji": "1 emoji", "mood": "one word", "appearance": "lasting physical traits (build, hair, eyes, distinguishing features) or null", "outfit": null, "thoughts": null, "customFields": {"exact existing field name": "string"}, "stats": [{"name": "string", "value": number, "max": number, "color": "hex"}]}]}
+Track who is present in the scene after the latest assistant message: card characters, party members and NPCs. Do NOT include the player's {{user}}.
+Respond ONLY with valid JSON: {"presentCharacters": [{"characterId": "ID or name", "name": "display name", "emoji": "1 emoji", "mood": "one word", "appearance": null, "outfit": null, "thoughts": null}]}
 Rules:
-1. Characters persist until they clearly leave or the scene moves away from them. Add new arrivals immediately with name, emoji, mood and appearance.
-2. Another tracker keeps clothes and thoughts. Always write "outfit": null and "thoughts": null for new arrivals, and for any existing character whose outfit or thoughts is not null yet. Never write either one as text.
-3. Change mood, appearance and stats only when the latest narrative changes them. Fill appearance from the character card or prior state.
-4. Track HP, MP and other card stats realistically; use card initial values as maximums.
-5. For existing customFields, keep the exact names; update only values the latest narrative changes; never add, rename or remove fields.
+1. Characters persist until they clearly leave or the scene moves away from them. Add new arrivals immediately with name, emoji and mood.
+2. Another tracker keeps looks, clothes, condition and thoughts. Always write "appearance": null, "outfit": null and "thoughts": null for new arrivals, and for any existing character whose appearance, outfit or thoughts is not null yet. Never write any of them as text.
+3. Change mood only when the latest narrative changes it.
+4. Never write stats or customFields.
 ```
+
+To keep HP, MP and other stats, for example for combat, replace rule 4 with: `4. Track HP, MP and other card stats realistically; use card initial values as maximums. Write "stats": [{"name": "string", "value": number, "max": number, "color": "hex"}] only when a value changes.`
 
 ## Rows
 
