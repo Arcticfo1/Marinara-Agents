@@ -224,10 +224,29 @@ function createRepository(runtime) {
     return data ? personaRows(data, messages) : {};
   }
 
-  /** Modern Character Tracker's people, when it is installed and has saved any for this chat. */
+  /**
+   * Modern Character Tracker's people, when it is installed and has saved any for this chat. `scene` is who was in the
+   * scene before the newest reply: both trackers run after a reply, so it doesn't change between prepare and finalize
+   * and the agent's refs stay put. `latest` is the newest saved state, including the newest reply when it's there, and
+   * gives the outfits, so the intimacy tracker doesn't lag a reply behind.
+   */
   async function characterTrackerOutfits(chatId, messages) {
     const data = await readForeign(CHARACTER_TRACKER_ID, `${CHARACTER_TRACKER_ID}:chat:${chatId}`);
-    return data ? characterTrackerPeople(data, messages, { beforeNewestReply: true }) : new Map();
+    if (!data) return { scene: new Map(), latest: new Map() };
+    return { scene: characterTrackerPeople(data, messages, { beforeNewestReply: true }), latest: characterTrackerPeople(data, messages) };
+  }
+
+  /** The built-in Character Tracker's outfits for the chat right now, by person key. Empty when it has none. */
+  async function builtInOutfits(chatId, characterIds) {
+    if (typeof persistence.getGameState !== "function") return new Map();
+    const world = await persistence.getGameState(chatId).catch(() => null);
+    const out = new Map();
+    for (const entry of Array.isArray(world?.presentCharacters) ? world.presentCharacters : []) {
+      if (typeof entry?.outfit !== "string" || !entry.outfit.trim()) continue;
+      const key = characterIds.includes(entry.characterId) ? `char:${entry.characterId}` : typeof entry.name === "string" && entry.name.trim() ? npcKey(entry.name) : null;
+      if (key) out.set(key, entry.outfit.trim());
+    }
+    return out;
   }
 
   async function personaInfo(personaId) {
@@ -281,9 +300,9 @@ function createRepository(runtime) {
     const contextNames = new Map((agentContextInput?.characters ?? []).map((character) => [character?.id, character?.name]));
     const info = await characterInfo(characterIds.filter((id) => !contextNames.has(id)));
     // Modern Character Tracker keeps clothes piece by piece and comes first; the built-in tracker's outfit is the fallback.
-    const tracked = await characterTrackerOutfits(chat.id, messages);
+    const { scene: tracked, latest } = await characterTrackerOutfits(chat.id, messages);
     const outfitFor = (key, entry) => {
-      const modern = tracked.get(key)?.outfit;
+      const modern = latest.get(key)?.outfit || tracked.get(key)?.outfit;
       if (modern) return { outfit: modern, outfitSource: "Modern Character Tracker" };
       return typeof entry?.outfit === "string" && entry.outfit.trim() ? { outfit: entry.outfit, outfitSource: "Character Tracker" } : {};
     };
@@ -402,11 +421,13 @@ function createRepository(runtime) {
     const snap = await snapshot(chatId);
     const { chat, state, shared, settings } = snap;
     const characterIds = Array.isArray(chat.characterIds) ? chat.characterIds.filter((id) => typeof id === "string") : [];
-    const [persona, characters, rows, clock] = await Promise.all([
+    const [persona, characters, rows, clock, modern, builtIn] = await Promise.all([
       personaInfo(chat.personaId),
       characterInfo(characterIds),
       personaTrackerRows(chat.id, snap.messages),
       storyClock(chat, snap.messages),
+      characterTrackerOutfits(chat.id, snap.messages),
+      builtInOutfits(chat.id, characterIds),
     ]);
     const roster = [];
     if (persona) roster.push({ key: `persona:${chat.personaId}`, name: persona.name, avatar: persona.avatar, role: "persona" });
@@ -417,16 +438,28 @@ function createRepository(runtime) {
     for (const [key, person] of Object.entries(state.people)) {
       if (!roster.some((entry) => entry.key === key)) roster.push({ key, name: person.name || "Someone", avatar: null, role: "npc" });
     }
+    // NPCs Modern Character Tracker has in the scene now, before the intimacy tracker's next turn picks them up.
+    for (const [key, person] of modern.latest) {
+      if (key.startsWith("npc:") && person.here && !roster.some((entry) => entry.key === key)) roster.push({ key, name: person.name || "Someone", avatar: null, role: "npc" });
+    }
     const names = Object.fromEntries(roster.map((entry) => [entry.key, entry.name]));
     const people = roster.map((entry) => {
       const profile = profileOf(shared.resolved.profiles, entry.key);
       const person = state.people[entry.key];
       const bar = person?.bar ?? profile.baseline;
-      const outfit = entry.role === "persona" && rows.outfit
-        ? { text: rows.outfit, source: "Persona Tracker" }
-        : person?.outfitSeen
-          ? { text: person.outfitSeen, source: person.outfitSource || "Character Tracker" }
-          : null;
+      // The outfit as the other trackers have it now: Modern Character Tracker first, then the built-in tracker, then
+      // the outfit the intimacy tracker last saw.
+      const modernOutfit = entry.role === "persona" ? "" : modern.latest.get(entry.key)?.outfit;
+      const builtInOutfit = entry.role === "persona" ? "" : builtIn.get(entry.key);
+      const outfit = entry.role === "persona"
+        ? rows.outfit ? { text: rows.outfit, source: "Persona Tracker" } : null
+        : modernOutfit
+          ? { text: modernOutfit, source: "Modern Character Tracker" }
+          : builtInOutfit
+            ? { text: builtInOutfit, source: "Character Tracker" }
+            : person?.outfitSeen
+              ? { text: person.outfitSeen, source: person.outfitSource || "Character Tracker" }
+              : null;
       return {
         key: entry.key,
         name: entry.name,

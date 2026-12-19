@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.18 — 2026-12-18
+
+- Outfits from Modern Character Tracker are read from its newest saved state, so the intimacy tracker no longer lags a reply behind it, and a rerun sees the outfit it just wrote. Who is in the scene still comes from before the newest reply, so the agent's refs don't shift.
+- The panel shows each character's outfit as the trackers have it now: Modern Character Tracker first, then the built-in Character Tracker, then the outfit from the intimacy tracker's last turn. NPCs Modern Character Tracker has in the scene show up before the intimacy tracker's next turn.
+- The clothing list reads the outfit format of Modern Persona Tracker and Modern Character Tracker: everything after "Off:" is off, with where it was left, and pieces marked "(open)", "(pushed aside)" or "(half off)" show that state.
+
 ## 0.1.17 — 2026-12-18
 
 - Each story now keeps its own supplies and last-intimate lists by default. Sharing across stories is the option: **Share this story's supplies and last-intimate records with other stories** under **Settings**. A story that already had last-intimate records in the shared list keeps it until you switch it off.

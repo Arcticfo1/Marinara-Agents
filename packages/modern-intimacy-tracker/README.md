@@ -12,7 +12,7 @@ It needs no other tracker. It works best with these Modern packages:
 
 - **Modern Persona Tracker**, for your persona's outfit;
 - **Modern Calendar**, for story time;
-- **Modern Character Tracker**, or else Marinara's **Character Tracker**, for the characters' outfits.
+- **Modern Character Tracker**, or else Marinara's **Character Tracker**, for the characters' outfits. A character Modern Character Tracker has no outfit for falls back to the built-in tracker's. The panel shows each outfit as the trackers have it now; the intimacy tracker's own turn reads the newest saved outfit.
 
 ## Intimate mode
 

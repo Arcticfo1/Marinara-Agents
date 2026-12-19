@@ -34,19 +34,25 @@
   const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
 
   /**
-   * The garments in an outfit written by the persona or character tracker, such as "Silver watch; dress shoes.
-   * Removed: white dress shirt (on nightstand)". Each comes back with whether the text says it was removed.
+   * The garments in an outfit written by the persona or character tracker, such as "White shirt (open); trousers.
+   * Off: tie (on the floor); jacket" or the older "Silver watch. Removed: white dress shirt (on nightstand)". Each comes
+   * back with the state the text gives it (on, off, open, pushed aside, half off) and, for a piece that's off, where.
+   * An "Off:" or "Removed:" label covers the rest of its sentence.
    */
   function outfitGarments(text) {
     const garments = [];
-    for (const segment of String(text ?? "").split(/;|\n|\.\s+/u)) {
-      let rest = segment.trim();
-      const removedSegment = REMOVED_LABEL.test(rest);
+    for (const sentence of String(text ?? "").split(/\n|\.\s+/u)) {
+      let rest = sentence.trim();
+      const removedSentence = REMOVED_LABEL.test(rest);
       rest = rest.replace(REMOVED_LABEL, "").replace(LEAD_LABEL, "");
-      for (const part of rest.split(/,(?![^()]*\))/u)) {
-        const removed = removedSegment || /\(([^)]*\b)?removed\b/iu.test(part);
+      for (const part of rest.split(/[;,](?![^()]*\))/u)) {
+        const note = (/\(([^)]*)\)/u.exec(part)?.[1] ?? "").trim();
+        const removed = removedSentence || /\bremoved\b/iu.test(note);
+        const worn = removed ? null : OVERLAY_STATES.find((state) => state !== "off" && new RegExp(`\\b${state}\\b`, "iu").test(note.replace(/-/gu, " ")));
         const name = part.replace(/\([^)]*\)/gu, "").replace(/[.\s]+$/u, "").trim().slice(0, 60);
-        if (name && wordsOf(name).length && !garments.some((garment) => garment.name.toLowerCase() === name.toLowerCase())) garments.push({ name, removed });
+        if (!name || !wordsOf(name).length || garments.some((garment) => garment.name.toLowerCase() === name.toLowerCase())) continue;
+        const where = removed ? note.replace(/^removed\b[,;:]?\s*/iu, "").trim().slice(0, 60) : "";
+        garments.push({ name, state: removed ? "off" : worn ?? "on", where, removed });
         if (garments.length >= 16) return garments;
       }
     }
@@ -80,10 +86,7 @@
     const dropped = new Set((person.dropped ?? []).map((item) => item.toLowerCase()));
     const garments = person.outfit ? outfitGarments(person.outfit.text).filter((garment) => !dropped.has(garment.name.toLowerCase())) : [];
     // `base` is what the outfit itself says; a change is saved only where the list differs from it.
-    const rows = garments.map((garment) => {
-      const base = garment.removed ? "off" : "on";
-      return { name: garment.name, base, state: base, where: "", overlayItem: null, fromOutfit: true };
-    });
+    const rows = garments.map((garment) => ({ name: garment.name, base: garment.state, baseWhere: garment.where, state: garment.state, where: garment.where, overlayItem: null, fromOutfit: true }));
     const taken = new Set();
     for (const entry of person.overlay) {
       const index = matchGarment(entry, garments, taken);
@@ -101,7 +104,11 @@
    */
   const overlayFrom = (rows) =>
     rows
-      .filter((row) => row.name.trim() && (row.added || row.state !== (row.base ?? "on") || (row.state !== "on" && (row.where.trim() || row.overlayItem))))
+      .filter(
+        (row) =>
+          row.name.trim() &&
+          (row.added || row.state !== (row.base ?? "on") || row.overlayItem || (row.state !== "on" && row.where.trim() !== (row.baseWhere ?? "").trim())),
+      )
       .map((row) => ({
         item: (row.overlayItem ?? row.name).trim(),
         state: row.state,

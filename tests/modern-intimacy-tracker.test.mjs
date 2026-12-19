@@ -1092,7 +1092,7 @@ test("a typed time ago is counted back from the story time now", () => {
   });
 });
 
-test("server: outfits come from Modern Character Tracker first, from before the newest reply", async () => {
+test("server: outfits come from Modern Character Tracker first, newest saved; who is in the scene comes from before the newest reply", async () => {
   const fake = fakeRuntime();
   const person = (key, name, value, here = true) => ({ key, name, here, rows: [{ id: "outfit", value }] });
   fake.documents.set("modern-character-tracker/modern-character-tracker:chat:c1", {
@@ -1102,7 +1102,7 @@ test("server: outfits come from Modern Character Tracker first, from before the 
       settings: { off: { card: [], npc: [] } },
       states: {
         base: { people: [person("char:ken", "Ken", "Navy suit; brogues"), person("npc:dave", "Dave", "Hi-vis vest")] },
-        // Written on the newest reply while this tracker runs: an agent turn must not see it yet.
+        // Written on the newest reply: its outfits count, but Dave stays in the scene for this turn's refs.
         "a1:0": { people: [person("char:ken", "Ken", "Bathrobe")] },
       },
     },
@@ -1127,7 +1127,7 @@ test("server: outfits come from Modern Character Tracker first, from before the 
   });
   const panel = (await fake.call("GET", "/chats/:chatId/state", { chatId: "c1" })).payload;
   assert.deepEqual(panel.people.find((entry) => entry.key === "char:ken").outfit, {
-    text: "Navy suit; brogues",
+    text: "Bathrobe",
     source: "Modern Character Tracker",
   });
   assert.equal(panel.people.find((entry) => entry.key === "npc:dave").outfit.text, "Hi-vis vest");
@@ -1153,4 +1153,17 @@ test("the panel shows last intimate only for people in the chat", () => {
     [`pair:${KEN}|${AVA}`],
   );
   assert.deepEqual(chatIntimate(entries, ["persona:someone-else", KEN]), []);
+});
+
+test("server: without Modern Character Tracker, the panel shows the built-in tracker's outfit as it is now", async () => {
+  const fake = fakeRuntime();
+  fake.context.api.runtime.persistence.getGameState = async () => ({
+    presentCharacters: [{ characterId: "ken", name: "Ken", outfit: "Grey hoodie; jeans" }],
+  });
+  await activate(fake.context);
+  const panel = (await fake.call("GET", "/chats/:chatId/state", { chatId: "c1" })).payload;
+  assert.deepEqual(panel.people.find((entry) => entry.key === "char:ken").outfit, {
+    text: "Grey hoodie; jeans",
+    source: "Character Tracker",
+  });
 });
