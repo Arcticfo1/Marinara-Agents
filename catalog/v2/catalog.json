@@ -3097,7 +3097,7 @@
         },
         "id": "modern-calendar",
         "name": "Modern Calendar",
-        "version": "0.4.4",
+        "version": "0.4.5",
         "description": "One calendar for your persona and the characters: the story date, time, place and weather, plans, birthdays and weekly routines, shared by the chats of a story, all in one agent call. Takes the place of World State. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3120,8 +3120,8 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "4d1953c61af3cc7e260842ca94aee23945d61db913710af9d82e7e41842766e2",
-            "bytes": 8110
+            "sha256": "1aa5f51e680f989a913b5903c19c3c84c509aa6698399dd3d812af6f9b13548f",
+            "bytes": 9544
           },
           {
             "path": "server.mjs",
@@ -3151,9 +3151,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.4.4.zip",
-        "sha256": "059b9a2725b1a18f2af0081de26616b4a10013c2c8729c30eb53ffa0ce2bf17a",
-        "bytes": 134157
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.4.5.zip",
+        "sha256": "62c5d4e4593104ec872e8667154a1133d9ae9358b072c24893243331c817cea3",
+        "bytes": 135591
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-calendar/README.md"
     },

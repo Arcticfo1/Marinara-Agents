@@ -15,13 +15,13 @@ It needs no other tracker, and it can take the place of World State. See [Instea
 | Part | What it is | Who writes it |
 | --- | --- | --- |
 | Story time and place | The story's date, or just the weekday, the time of day, the location, the weather and the temperature. Each chat keeps its own. | The calendar, when the chat shows time passing or the scene moving. You can set them; in the panel you pick a full date. |
-| Events | Plans, appointments, dates and deadlines on a day, with who takes part. | The calendar, once a plan is agreed. You can add, edit, mark done, lock and delete them. |
+| Events | Plans, appointments, dates and deadlines on a day, with who takes part. | The calendar, once a plan is agreed, or as soon as the story mentions a meeting, shift or deadline someone already has. You can add, edit, mark done, lock and delete them. |
 | Birthdays and anniversaries | Dates that come back every year. | The calendar, when the chat mentions one. You can add, edit, lock and delete them. |
 | Routines | What someone usually does on certain weekdays, such as a work shift or a class. | The calendar, when the chat states a habit. You can add them, or import a character's Conversation schedule. |
 
 - **Lock** an entry to stop the calendar from changing it.
 - **Lock** any one of date, time, location, weather and temperature with the lock beside it. The calendar leaves that field alone and still updates the others. Locks belong to the chat they're set in.
-- The calendar never adds a plan someone only suggested. Your persona agrees to a plan only in your own messages.
+- The calendar never adds a plan someone only suggested. Your persona agrees to a new plan only in your own messages. A meeting or shift the story says your persona already has is added like anyone else's.
 - Each reply's changes belong to it. Swiping to another reply, or deleting it, takes that reply's changes away, as Marinara's own trackers do. Your own edits stay.
 - **Week** opens a seven-day view from the story date, with everyone's routines and plans side by side.
 - Click the **Calendar** header to fold the section away. The fold is remembered. The rerun button beside it runs only the calendar again on the latest reply.

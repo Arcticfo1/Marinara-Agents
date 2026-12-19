@@ -283,6 +283,7 @@ test("the manifest declares both tracker slots and the agent prompt keeps its ru
   assert.ok(manifest.contributions.slots.includes("tracker-panel"));
   const [agent] = JSON.parse(await readFile(new URL("../packages/modern-calendar/agents.json", import.meta.url), "utf8"));
   assert.match(agent.defaultPromptTemplate, /Never add a plan someone only suggested/);
+  assert.match(agent.defaultPromptTemplate, /A commitment the story states as already set/);
   assert.match(agent.defaultPromptTemplate, /"locked"/);
   assert.match(agent.defaultPromptTemplate, /Never output a locked field/);
   assert.match(agent.defaultPromptTemplate, /"kind":"yearly"/);

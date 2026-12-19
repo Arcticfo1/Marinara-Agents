@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5 — 2026-12-19
+
+- The agent now adds appointments the story states as already set, such as a meeting at ten or a shift this afternoon, even when the narration only mentions them in passing. Before, it added only plans made and agreed in the chat. This includes your persona's own schedule; it still never makes a new plan for your persona that you haven't agreed to.
+- The agent places a time with no day as today if it's still ahead, otherwise tomorrow, and works out "in nine hours" from the story time.
+- For a calendar agent added before this version, reset its prompt to the default to get these.
+
 ## 0.4.4 — 2026-12-19
 
 - Dates show day first, then month: "Friday 11/12" is 11 December. This covers the panel, the week view and the prompt the model gets. The agent reads a date with slashes in the chat as day/month too; for a calendar agent added before this version, reset its prompt to the default to get that.
