@@ -22,6 +22,7 @@ import {
   daysBetween,
   timeSortKey,
   weekdayOf,
+  openingScene,
   withoutCurrentReply,
   yearlyInfo,
 } from "../packages/modern-calendar/core.mjs";
@@ -480,4 +481,18 @@ test("the agent prompt never asks for a year", async () => {
   const [agent] = JSON.parse(await readFile(new URL("../packages/modern-calendar/agents.json", import.meta.url), "utf8"));
   assert.doesNotMatch(agent.defaultPromptTemplate, /YYYY|"since"|\b(19|20)\d\d\b/);
   assert.match(agent.defaultPromptTemplate, /Never give a year/);
+});
+
+test("the agent gets the opening message in full early in a chat, and not once the chat moves on", () => {
+  const intro = `<p>${"Rain on the stairs. ".repeat(150)}</p>The contract would get ten minutes at ten to ten.`;
+  const messages = [{ id: "g", role: "assistant", content: intro }, msg("u1", "user"), msg("a1", "assistant")];
+  const opening = openingScene(messages);
+  assert.ok(opening.length > 2000);
+  assert.match(opening, /ten to ten\.$/);
+  assert.doesNotMatch(opening, /<p>/);
+  assert.equal(openingScene(messages.slice(0, 1)), null);
+  const long = [...messages, ...Array.from({ length: 20 }, (_, index) => msg(`m${index}`, index % 2 ? "assistant" : "user"))];
+  assert.equal(openingScene(long), null);
+  const { context } = agentContext(resolveCalendar(emptyDocument(), "c1", messages), { opening });
+  assert.equal(context.openingScene, opening);
 });

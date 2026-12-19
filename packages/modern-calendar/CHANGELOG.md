@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.6 — 2026-12-19
+
+- The agent now sees the chat's opening message in full for the first 20 messages of a chat. Marinara gives agents each earlier message cut to 2,000 characters, so appointments set up further down a long intro were never seen.
+- The agent looks for stated appointments in every message it's shown, not only the newest, and adds the ones still ahead of the story time. Narration of what someone "would" do at a set time counts as their schedule.
+- For a calendar agent added before this version, reset its prompt to the default to get these.
+
 ## 0.4.5 — 2026-12-19
 
 - The agent now adds appointments the story states as already set, such as a meeting at ten or a shift this afternoon, even when the narration only mentions them in passing. Before, it added only plans made and agreed in the chat. This includes your persona's own schedule; it still never makes a new plan for your persona that you haven't agreed to.

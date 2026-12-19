@@ -852,12 +852,51 @@ function displayWho(who, names, aliasOf) {
   return who.map((person) => (aliasOf ? aliasOf[person] ?? names[person] ?? person : names[person] ?? person));
 }
 
+// ponytail: the opening rides along for the first OPENING_MESSAGES messages only, about 1,500 tokens a run at most.
+// A later story rarely has a commitment from the intro still ahead; raise the count if one turns up.
+const OPENING_MESSAGES = 20;
+const OPENING_CHARS = 6000;
+
+const extraOf = (message) => {
+  if (isRecord(message?.extra)) return message.extra;
+  try {
+    const parsed = JSON.parse(message?.extra ?? "null");
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * The chat's opening message in full, for the first messages of a chat. Marinara gives agents each history message
+ * cut to 2,000 characters, so a long intro loses the appointments it sets up further down. Null once the chat has
+ * moved on, when the opening is the reply being checked, or when there is none.
+ */
+export function openingScene(messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  let start = 0;
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (extraOf(list[index]).isConversationStart === true) {
+      start = index;
+      break;
+    }
+  }
+  const shown = list.slice(start).filter((message) => extraOf(message).hiddenFromAI !== true);
+  if (shown.length > OPENING_MESSAGES) return null;
+  const opening = shown.find((message) => message?.role === "assistant");
+  const newest = [...shown].reverse().find((message) => message?.role === "assistant");
+  if (!opening || opening === newest) return null;
+  const raw = typeof opening.agentContent === "string" ? opening.agentContent : opening.content;
+  const text = typeof raw === "string" ? raw.replace(/<[^>]*>/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim() : "";
+  return text ? text.slice(0, OPENING_CHARS) : null;
+}
+
 /**
  * The context the agent reads: the story clock and place, the people and the entries near the story date.
  * `worldState` is World State's date, time and place when a chat still has one; the agent may take a missing value
  * from it, so moving a chat from World State to the calendar keeps where the story was.
  */
-export function agentContext(resolved, { people = [], worldState = null } = {}) {
+export function agentContext(resolved, { people = [], worldState = null, opening = null } = {}) {
   const { aliases, list } = peopleAliases(people);
   const aliasOf = Object.fromEntries(Object.entries(aliases).map(([alias, key]) => [key, alias]));
   const today = resolved.clock.date;
@@ -887,6 +926,7 @@ export function agentContext(resolved, { people = [], worldState = null } = {}) 
     : {};
   if (Object.keys(hint).length > 0) context.worldState = hint;
   if (resolved.locks?.length) context.lockedFields = resolved.locks;
+  if (typeof opening === "string" && opening) context.openingScene = opening;
   return { aliases, context: { ...context, people: list, entries } };
 }
 

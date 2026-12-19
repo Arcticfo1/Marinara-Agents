@@ -5,6 +5,7 @@ import {
   SCHEMA_VERSION,
   agentContext,
   applyAgentChanges,
+  openingScene,
   withoutCurrentReply,
   applyUserAction,
   clockIsEmpty,
@@ -273,7 +274,7 @@ function createRepository(runtime) {
     const { chat, messages, stored } = await snapshot(chatId);
     const resolved = resolveCalendar(withoutCurrentReply(stored.data, chat.id, messages), chat.id, messages);
     const [people, worldState] = await Promise.all([peopleOf(chat), worldStateOf(chat.id)]);
-    return agentContext(resolved, { people, worldState });
+    return agentContext(resolved, { people, worldState, opening: openingScene(messages) });
   }
 
   async function applyAgentResult(chatId, changes) {

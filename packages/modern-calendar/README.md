@@ -21,7 +21,7 @@ It needs no other tracker, and it can take the place of World State. See [Instea
 
 - **Lock** an entry to stop the calendar from changing it.
 - **Lock** any one of date, time, location, weather and temperature with the lock beside it. The calendar leaves that field alone and still updates the others. Locks belong to the chat they're set in.
-- The calendar never adds a plan someone only suggested. Your persona agrees to a new plan only in your own messages. A meeting or shift the story says your persona already has is added like anyone else's.
+- The calendar never adds a plan someone only suggested. Your persona agrees to a new plan only in your own messages. A meeting or shift the story says your persona already has is added like anyone else's. Early in a chat the agent also reads the opening message in full, so appointments the intro sets up are picked up.
 - Each reply's changes belong to it. Swiping to another reply, or deleting it, takes that reply's changes away, as Marinara's own trackers do. Your own edits stay.
 - **Week** opens a seven-day view from the story date, with everyone's routines and plans side by side.
 - Click the **Calendar** header to fold the section away. The fold is remembered. The rerun button beside it runs only the calendar again on the latest reply.
