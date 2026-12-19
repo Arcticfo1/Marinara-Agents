@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3 — 2026-12-18
+
+- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.
+
 ## 0.2.2 — 2026-12-16
 
 - In outfit edit mode the pencil stays in place, and the button that turns the outfit off now sits left of it and asks first. Turning off a slot that has pieces asks first too.

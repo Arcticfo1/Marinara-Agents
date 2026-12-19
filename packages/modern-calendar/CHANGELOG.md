@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3 — 2026-12-18
+
+- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.
+
 ## 0.4.2 — 2026-12-17
 
 - The story clock and event forms no longer offer a weekday on its own. Pick a date; the year in the picker only sets the weekday. A clock or event the agent saved with only a weekday keeps it until you pick a date.

@@ -592,6 +592,12 @@
     "modern-calendar": {
       "versions": [
         {
+          "version": "0.4.3",
+          "date": "2026-12-18",
+          "notes": "- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.",
+          "highlight": false
+        },
+        {
           "version": "0.4.2",
           "date": "2026-12-17",
           "notes": "- The story clock and event forms no longer offer a weekday on its own. Pick a date; the year in the picker only sets the weekday. A clock or event the agent saved with only a weekday keeps it until you pick a date.\n- The agent writes the location out to the city, such as \"Luca's flat, Old Town, Zurich\", and adds the country or state once the story leaves the one it started in. For a calendar agent added before this version, reset its prompt to the default to get this.",
@@ -638,6 +644,12 @@
     "modern-character-tracker": {
       "versions": [
         {
+          "version": "0.1.2",
+          "date": "2026-12-18",
+          "notes": "- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.",
+          "highlight": false
+        },
+        {
           "version": "0.1.1",
           "date": "2026-12-17",
           "notes": "- Outfits no longer lose pieces on the next turn. The prompt now treats everything already in the tracker, including what you typed in, as settled, and the tracker ignores a reply that would empty a slot that has clothes in it. Pieces taken off stay listed as off.\n- Outfits from the built-in Character Tracker are now kept on the first turn, even when the model doesn't sort them into slots straight away. Before, they could be lost once the built-in tracker cleared its outfit field.\n- A built-in tracker row that carries only a card character's name now counts as that character, instead of a second NPC.\n- The tracker's reply can be longer (2000 tokens), so a scene with several characters isn't cut off.",
@@ -653,6 +665,12 @@
     },
     "modern-intimacy-tracker": {
       "versions": [
+        {
+          "version": "0.1.19",
+          "date": "2026-12-18",
+          "notes": "- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.",
+          "highlight": false
+        },
         {
           "version": "0.1.18",
           "date": "2026-12-18",
@@ -771,6 +789,12 @@
     },
     "modern-persona-tracker": {
       "versions": [
+        {
+          "version": "0.2.3",
+          "date": "2026-12-18",
+          "notes": "- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.",
+          "highlight": false
+        },
         {
           "version": "0.2.2",
           "date": "2026-12-16",

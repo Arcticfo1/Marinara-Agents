@@ -10,7 +10,7 @@
   },
   "id": "modern-character-tracker",
   "name": "Modern Character Tracker",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Keeps each character's outfit piece by piece, condition, sleep and meals, activity, belongings and private thoughts, with a wardrobe for each card and a memory of minor NPCs, and gives them to the model every turn. Pairs with the built-in Character Tracker. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
   "engine": {
     "min": "2.5.0",
@@ -48,8 +48,8 @@
     },
     {
       "path": "client.js",
-      "sha256": "5d213866bcbec57d63823c491f8acd2893fac48cb0d1ea5d737c81dcccebcb36",
-      "bytes": 72333
+      "sha256": "f953d4b10328b4614d0120f2ffbfe8e91c9f53bfb9485ff598c9e75f93226b3a",
+      "bytes": 73334
     }
   ],
   "permissions": [

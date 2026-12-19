@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 — 2026-12-18
+
+- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.
+
 ## 0.1.1 — 2026-12-17
 
 - Outfits no longer lose pieces on the next turn. The prompt now treats everything already in the tracker, including what you typed in, as settled, and the tracker ignores a reply that would empty a slot that has clothes in it. Pieces taken off stay listed as off.

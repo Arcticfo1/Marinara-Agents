@@ -69,6 +69,24 @@
   };
   const escapeHtml = (value) => String(value).replace(/[&<>"']/gu, (character) => `&#${character.charCodeAt(0)};`);
 
+  // Redrawing a section empties it before rebuilding it. Safari scrolls the tracker window back to the top
+  // when that happens, so remember where every scrolled container above the section was and put it back:
+  // once right after the rebuild, and once more on the next frame, after text boxes have sized themselves.
+  function keepScroll(host) {
+    const kept = [];
+    for (let node = host.parentElement || host.getRootNode()?.host; node; node = node.parentElement || node.getRootNode()?.host) {
+      if (node.scrollTop > 0) kept.push([node, node.scrollTop]);
+    }
+    const restore = () => {
+      for (const [node, top] of kept) if (node.isConnected && node.scrollTop !== top) node.scrollTop = top;
+    };
+    return () => {
+      if (kept.length === 0) return;
+      restore();
+      requestAnimationFrame(restore);
+    };
+  }
+
   function storedAdminSecret() {
     try {
       return globalThis.localStorage?.getItem("marinara_admin_secret")?.trim() || "";
@@ -449,6 +467,15 @@
     }
 
     render() {
+      const restoreScroll = keepScroll(this);
+      try {
+        this.renderNow();
+      } finally {
+        restoreScroll();
+      }
+    }
+
+    renderNow() {
       const view = this.getAttribute("view");
       if (view === "toolbar") {
         this.renderToolbar();

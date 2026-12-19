@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.19 — 2026-12-18
+
+- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.
+
 ## 0.1.18 — 2026-12-18
 
 - Outfits from Modern Character Tracker are read from its newest saved state, so the intimacy tracker no longer lags a reply behind it, and a rerun sees the outfit it just wrote. Who is in the scene still comes from before the newest reply, so the agent's refs don't shift.
