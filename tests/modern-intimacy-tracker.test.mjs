@@ -526,7 +526,7 @@ test("server: a full turn reads the other trackers, saves the scene and feeds th
   const panel = (await fake.call("GET", "/chats/:chatId/state", { chatId: "c1" })).payload;
   assert.equal(panel.mode, true);
   assert.equal(panel.position.label, "on the bed");
-  assert.equal(panel.clock.label, "Fri 3/7, 21:00");
+  assert.equal(panel.clock.label, "Fri 7/3, 21:00");
   const ken = panel.people.find((person) => person.key === "char:ken");
   assert.equal(ken.outfit.text, "White shirt; grey trousers");
   assert.equal(ken.overlay[0].item, "shirt");

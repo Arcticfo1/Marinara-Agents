@@ -13,8 +13,8 @@
 // in one call. The author can lock any of the five fields for one chat; the agent then leaves that field alone.
 //
 // Stories here never name a year. Dates are stored as full YYYY-MM-DD so weekdays and day counts work, but the year is
-// only a hidden anchor: everything the author, the agent and the model read is a weekday and month/day ("Friday
-// 12/11"), and the agent writes dates as MM-DD, which the calendar places in the nearest year.
+// only a hidden anchor: everything the author, the agent and the model read is a weekday and day/month ("Friday
+// 11/12"), and the agent writes dates as MM-DD, which the calendar places in the nearest year.
 //
 // The clock runs. Each reply the agent reports how many story minutes the newest messages took ("elapsed"), and the
 // calendar moves the time on by that much, turning the day over at midnight. Every clock version also carries
@@ -171,13 +171,13 @@ export function normalizeWeekday(value) {
   return WEEKDAYS.find((day) => day.toLowerCase().startsWith(text.slice(0, 3)) && day.toLowerCase().startsWith(text)) ?? null;
 }
 
-/** "12/11": month and day, never the year. */
+/** "11/12": day and month, European order, never the year. */
 export function shortDate(iso) {
   const date = utc(iso);
-  return `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
+  return `${date.getUTCDate()}/${date.getUTCMonth() + 1}`;
 }
 
-/** "Friday 12/11". */
+/** "Friday 11/12". */
 export function formatDate(iso) {
   return `${weekdayOf(iso)} ${shortDate(iso)}`;
 }

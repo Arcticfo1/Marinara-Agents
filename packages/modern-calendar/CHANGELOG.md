@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4 — 2026-12-19
+
+- Dates show day first, then month: "Friday 11/12" is 11 December. This covers the panel, the week view and the prompt the model gets. The agent reads a date with slashes in the chat as day/month too; for a calendar agent added before this version, reset its prompt to the default to get that.
+
 ## 0.4.3 — 2026-12-18
 
 - In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.

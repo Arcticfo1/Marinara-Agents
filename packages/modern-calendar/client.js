@@ -64,18 +64,18 @@
     return date.toISOString().slice(0, 10);
   };
   const daysBetween = (from, to) => Math.round((utc(to) - utc(from)) / 86_400_000);
-  // Stories never name a year: dates show as a weekday and month/day ("Friday 12/11"). The stored year only keeps
+  // Stories never name a year: dates show as a weekday and day/month ("Friday 11/12"). The stored year only keeps
   // the weekdays right.
-  /** "3/12" for a yearly entry's MM-DD. */
+  /** "12/3" for a yearly entry's MM-DD. */
   const monthDayText = (monthDay) => {
     const [month, day] = String(monthDay ?? "").split("-").map(Number);
-    return month && day ? `${month}/${day}` : "";
+    return month && day ? `${day}/${month}` : "";
   };
   const weekdayOf = (iso) => WEEKDAYS[(utc(iso).getUTCDay() + 6) % 7];
   const formatDate = (iso, { short = false } = {}) => {
     const date = utc(iso);
     const weekday = short ? weekdayOf(iso).slice(0, 3) : weekdayOf(iso);
-    return `${weekday} ${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
+    return `${weekday} ${date.getUTCDate()}/${date.getUTCMonth() + 1}`;
   };
   const dayLabel = (iso, today) => {
     if (today) {

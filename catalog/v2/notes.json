@@ -592,6 +592,12 @@
     "modern-calendar": {
       "versions": [
         {
+          "version": "0.4.4",
+          "date": "2026-12-19",
+          "notes": "- Dates show day first, then month: \"Friday 11/12\" is 11 December. This covers the panel, the week view and the prompt the model gets. The agent reads a date with slashes in the chat as day/month too; for a calendar agent added before this version, reset its prompt to the default to get that.",
+          "highlight": false
+        },
+        {
           "version": "0.4.3",
           "date": "2026-12-18",
           "notes": "- In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.",
@@ -665,6 +671,12 @@
     },
     "modern-intimacy-tracker": {
       "versions": [
+        {
+          "version": "0.1.20",
+          "date": "2026-12-19",
+          "notes": "- The calendar date label shows day first, then month, such as \"Fri 11/12\" for 11 December, to match Modern Calendar 0.4.4.",
+          "highlight": false
+        },
         {
           "version": "0.1.19",
           "date": "2026-12-18",
@@ -777,12 +789,6 @@
           "version": "0.1.1",
           "date": "2026-12-14",
           "notes": "- The tracker now runs in its own request instead of sharing one with other agents on the same connection. A shared request with Character Tracker could outgrow a local model's context and fail. Marinara keeps the settings of an agent you already added, so for one added before this version, turn off **Batch with other agents** in its agent settings.",
-          "highlight": false
-        },
-        {
-          "version": "0.1.0",
-          "date": "2026-12-14",
-          "notes": "First package version. Tracks intimate scenes in Roleplay chats: an intimate mode switch the tracker can ask to turn on, position and contact, clothing out of place on top of the outfits other trackers keep, arousal and fatigue as named stages with a per-character profile, release and refractory, supplies, and when people were last intimate. Each reply and swipe keeps its own scene; profiles, supplies and last-intimate records are shared across chats.",
           "highlight": false
         }
       ]

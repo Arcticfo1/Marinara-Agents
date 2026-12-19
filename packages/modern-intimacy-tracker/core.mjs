@@ -1778,11 +1778,11 @@ export function calendarClock(calendarData, chatId, messages) {
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** "Fri 12/11": the calendar's stories never name a year, so the label leaves it out. */
+/** "Fri 11/12", day then month: the calendar's stories never name a year, so the label leaves it out. */
 function formatIso(iso) {
   const [year, month, day] = iso.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
-  return `${WEEKDAY_SHORT[date.getUTCDay()]} ${month}/${day}`;
+  return `${WEEKDAY_SHORT[date.getUTCDay()]} ${day}/${month}`;
 }
 
 /**

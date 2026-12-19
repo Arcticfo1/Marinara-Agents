@@ -28,7 +28,7 @@ It needs no other tracker, and it can take the place of World State. See [Instea
 
 ## No years
 
-Stories here never name a year. The calendar shows a date as a weekday with month and day, such as "Friday 12/11", and the model sees it the same way. When you set the date, pick any day in the date picker: the year you pick sets which weekday the day falls on, and it never shows. The calendar agent writes dates as month and day, and the calendar places them in the year nearest the story date, so a plan for 1/3 made in December lands after New Year.
+Stories here never name a year. The calendar shows a date as a weekday with day and month, in that order, such as "Friday 11/12" for 11 December, and the model sees it the same way. When you set the date, pick any day in the date picker: the year you pick sets which weekday the day falls on, and it never shows. The calendar agent writes dates as month and day, and the calendar places them in the year nearest the story date, so a plan for 3 January made in December lands after New Year.
 
 ## How the clock runs
 

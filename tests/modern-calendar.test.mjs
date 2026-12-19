@@ -40,8 +40,8 @@ test("dates, weekdays and time ordering", () => {
   assert.equal(weekdayOf("2025-03-07"), "Friday");
   assert.equal(addDays("2025-02-28", 1), "2025-03-01");
   assert.equal(dayLabel("2025-03-08", "2025-03-07"), "Tomorrow");
-  assert.equal(dayLabel("2025-03-10", "2025-03-07"), "Monday 3/10");
-  assert.equal(dayLabel("2026-01-02", "2025-12-30"), "Friday 1/2"); // No year, even across New Year.
+  assert.equal(dayLabel("2025-03-10", "2025-03-07"), "Monday 10/3");
+  assert.equal(dayLabel("2026-01-02", "2025-12-30"), "Friday 2/1"); // No year, even across New Year.
   assert.equal(normalizeWeekday("tues"), "Tuesday");
   assert.equal(normalizeWeekday("mo"), null);
   assert.ok(timeSortKey("08:30") < timeSortKey("evening"));
@@ -167,7 +167,7 @@ test("the prompt block shows story time, today's routines for people here and th
     names: { "persona:ava": "Ava", "char:mara": "Mara" },
     presentKeys: ["persona:ava", "char:mara"],
   });
-  assert.match(block, /^<calendar>\nStory time: Friday 3\/7, 18:40\./);
+  assert.match(block, /^<calendar>\nStory time: Friday 7\/3, 18:40\./);
   assert.match(block, /- Mara: Clinic shift \(09:00-17:00\)/);
   assert.match(block, /- Tomorrow, 19:00: Dinner at Luca's \(Ava, Mara\)/);
   assert.doesNotMatch(block, /Far away|Night class/);
@@ -244,7 +244,7 @@ test("the prompt block shows the place and weather", () => {
     type: "clock", date: "2025-03-07", time: "18:40", location: "Luca's flat", weather: "rain", temperature: "9°C",
   });
   const resolved = resolveCalendar(document, "c1", messages);
-  assert.equal(promptBlock(resolved, {}), "<calendar>\nStory time: Friday 3/7, 18:40.\nPlace: Luca's flat.\nWeather: rain, 9°C.\n</calendar>");
+  assert.equal(promptBlock(resolved, {}), "<calendar>\nStory time: Friday 7/3, 18:40.\nPlace: Luca's flat.\nWeather: rain, 9°C.\n</calendar>");
 });
 
 test("yearly dates: next occurrence, age, the agent adds them once, and the block shows them when near", () => {
@@ -269,7 +269,7 @@ test("yearly dates: next occurrence, age, the agent adds them once, and the bloc
   const birthday = resolved.entries.find((entry) => entry.kind === "yearly" && entry.occasion === "birthday");
   assert.deepEqual(yearlyInfo(birthday, "2025-03-07"), { date: "2025-03-12", inDays: 5 });
   const block = promptBlock(resolved, { names: { "char:mara": "Mara" } });
-  assert.match(block, /- Wednesday 3\/12, in 5 days: Mara's birthday\n/);
+  assert.match(block, /- Wednesday 12\/3, in 5 days: Mara's birthday\n/);
   assert.doesNotMatch(block, /First date/);
   const { context } = agentContext(resolved, { people });
   assert.deepEqual(context.entries.find((entry) => entry.kind === "yearly"), {
@@ -454,9 +454,9 @@ test("the agent reads and writes dates without a year", () => {
   }, { aliases, makeId });
   let resolved = resolveCalendar(result.document, "c1", messages);
   assert.equal(resolved.clock.day, "Friday");
-  assert.equal(formatDate(resolved.clock.date), "Friday 12/11");
+  assert.equal(formatDate(resolved.clock.date), "Friday 11/12");
   const block = promptBlock(resolved, {});
-  assert.match(block, /Story time: Friday 12\/11, 18:00\./);
+  assert.match(block, /Story time: Friday 11\/12, 18:00\./);
   assert.doesNotMatch(block, /\b(19|20)\d\d\b/);
   const { context } = agentContext(resolved, { people });
   assert.doesNotMatch(JSON.stringify(context), /\b(19|20)\d\d-/);
@@ -471,8 +471,8 @@ test("the agent reads and writes dates without a year", () => {
 test("the author's picked date keeps its weekday and shows no year", () => {
   const document = authorClock({ date: "2026-12-11", time: "18:00" });
   const { clock } = resolveCalendar(document, "c1", []);
-  assert.equal(formatDate(clock.date), "Friday 12/11");
-  assert.equal(promptBlock({ clock, entries: [] }, {}), "<calendar>\nStory time: Friday 12/11, 18:00.\n</calendar>");
+  assert.equal(formatDate(clock.date), "Friday 11/12");
+  assert.equal(promptBlock({ clock, entries: [] }, {}), "<calendar>\nStory time: Friday 11/12, 18:00.\n</calendar>");
 });
 
 test("the agent prompt never asks for a year", async () => {

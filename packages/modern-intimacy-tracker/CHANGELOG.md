@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.20 — 2026-12-19
+
+- The calendar date label shows day first, then month, such as "Fri 11/12" for 11 December, to match Modern Calendar 0.4.4.
+
 ## 0.1.19 — 2026-12-18
 
 - In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.
