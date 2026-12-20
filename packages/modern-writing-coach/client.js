@@ -165,6 +165,15 @@
 
   const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
+  /** What a check read besides the draft, or null for checks saved before 2.1.0. */
+  const contextText = (context) => {
+    if (!context || typeof context !== "object" || !Number.isFinite(context.earlier)) return null;
+    const read = context.earlier === 0 ? "Read the last reply only" : `Read the last reply and ${plural(context.earlier, "earlier message")}`;
+    if (context.earlier < (context.available ?? 0)) return `${read}: the model's context had no room for ${context.available - context.earlier} more.`;
+    if (context.asked > 0 && context.earlier < context.asked) return `${read}: that's all the chat has so far.`;
+    return `${read}.`;
+  };
+
   function firstWords(value, count = 8) {
     const words = String(value).trim().split(/\s+/u);
     return words.length <= count ? words.join(" ") : `${words.slice(0, count).join(" ")}…`;
@@ -548,7 +557,7 @@
             { type: "button", class: "text-button primary", onclick: () => void this.checkDraft(), disabled: this._checking || this._busy },
             this._checking ? "Checking…" : "Check draft",
           ),
-          h("span", { class: "hint" }, "Reads what's in the message box."),
+          h("span", { class: "hint" }, "Reads your draft and the recent story."),
         ),
         h("div", { class: "status", "aria-live": "polite" }),
       );
@@ -663,6 +672,8 @@
           ),
         );
       }
+      const read = contextText(check.context);
+      if (read) wrap.append(h("p", { class: "inline-note" }, read));
       return wrap;
     }
 
@@ -773,7 +784,7 @@
       const saved = this._data?.settings ?? {};
       const draft = this._settingsDraft ?? { ...saved, focus: [...(saved.focus ?? [])] };
       const categories = Array.isArray(this._data?.categories) ? this._data.categories : [];
-      const limits = this._data?.limits ?? { styleChars: 2000, focus: 3, minWords: [0, 400] };
+      const limits = this._data?.limits ?? { styleChars: 2000, focus: 3, minWords: [0, 400], history: [0, 40] };
       const edit = (key, value) => {
         const wasClean = !this._settingsDraft;
         this._settingsDraft = { ...draft, ...this._settingsDraft, [key]: value };
@@ -856,6 +867,20 @@
               oninput: (event) => edit("minWords", Number(event.target.value)),
             }),
           ),
+        ),
+        field(
+          "coach-history",
+          "Earlier messages",
+          h("input", {
+            id: "coach-history",
+            type: "number",
+            inputmode: "numeric",
+            min: limits.history[0],
+            max: limits.history[1],
+            value: String(draft.history ?? 6),
+            oninput: (event) => edit("history", Number(event.target.value)),
+          }),
+          "Story messages before the last reply, yours and your partner's, for continuity, tense and POV. More catches more but makes each check slower and costlier. If the model's context is full, the oldest are left out.",
         ),
         h("p", { class: "hint" }, draft.mode === "light" ? "Light checks agency, POV, tense and continuity only." : "Standard checks all eight categories."),
         h(

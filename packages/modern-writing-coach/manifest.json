@@ -10,7 +10,7 @@
   },
   "id": "modern-writing-coach",
   "name": "Modern Writing Coach",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Checks your draft before you send it and points out scene-craft problems: writing another character's words or feelings, POV slips, tense drift, continuity, an unanswered question, telling instead of showing, pacing, and a reply with nothing to answer. Notes only, never rewrites. Add the Agent in Chat Settings → Agents for Roleplay mode, then use Check draft in its chat window.",
   "engine": {
     "min": "2.5.0",
@@ -39,18 +39,18 @@
     },
     {
       "path": "server.mjs",
-      "sha256": "e3d81742440928c9db199bfc7dbb22806cd5aa67ea14ce33fa906c7d8e7e3ca7",
-      "bytes": 14058
+      "sha256": "4dd4be4ce1ffc2dc48f3602cf46143100af0bc37928b1ef4c28a2ac70916eca5",
+      "bytes": 15019
     },
     {
       "path": "core.mjs",
-      "sha256": "36728e6db37319c45fd759f26bb10e1bbab91fa720753aa014a0bef1d8f0235e",
-      "bytes": 23591
+      "sha256": "ddc3f8871d1930758d6438ecd18b78939dde5e0f6caf9ea40c8a5258d0fb0432",
+      "bytes": 25887
     },
     {
       "path": "client.js",
-      "sha256": "31558e7e2c1cf409a794ca79a6e7f20ae5935a93b4be7c815fd6839297e11943",
-      "bytes": 48656
+      "sha256": "0d26b99684235601b7e5d4ea25ff3aef2cd2c816d8d22538ae73ff8c6a1f1cce",
+      "bytes": 50090
     }
   ],
   "permissions": [

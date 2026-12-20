@@ -5,6 +5,8 @@ import {
   LIMITS,
   buildMessages,
   checkItems,
+  estimateTokens,
+  fitPrompt,
   dialogueRanges,
   findQuote,
   normalizeSettings,
@@ -25,7 +27,7 @@ const light = normalizeSettings({ mode: "light" });
 // ── The prompt ──
 
 test("the prompt carries the rules, the agency lock with physical beats, and no fixes", () => {
-  const [system, user] = buildMessages(DRAFT, { personaName: "Ava", characterNames: ["Ken"], partnerReply: "Ken shrugged.", earlierPassages: ["Ava waited."] }, standard);
+  const [system, user] = buildMessages(DRAFT, { personaName: "Ava", characterNames: ["Ken"], partnerReply: "Ken shrugged.", earlier: [{ author: true, text: "Ava waited." }, { author: false, name: "Ken", text: "Ken knocked." }] }, standard);
   assert.match(system.content, /^You are a writing coach for one author, who is roleplaying as Ava/u);
   assert.match(system.content, /Do not comment on spelling, grammar or punctuation/u);
   assert.match(system.content, /Report every problem you are confident about, all at once/u);
@@ -39,8 +41,7 @@ test("the prompt carries the rules, the agency lock with physical beats, and no 
   for (const id of ["agency", "pov", "tense", "continuity", "response", "showing", "pacing", "opening"]) {
     assert.match(system.content, new RegExp(`^- ${id}: `, "mu"));
   }
-  assert.match(user.content, /^\[partner's last reply \| context only\]\nKen shrugged\.\n/u);
-  assert.match(user.content, /\[the author's earlier passages \| context only\]\nAva waited\./u);
+  assert.match(user.content, /^\[earlier in the story, oldest first \| context only\]\nAva \(the author\):\nAva waited\.\n---\nKen \(the partner\):\nKen knocked\.\n\n\[partner's last reply \| context only\]\nKen shrugged\.\n/u);
   assert.ok(user.content.endsWith(`[draft | check this]\n${DRAFT}`));
 });
 
@@ -172,6 +173,25 @@ test("settings ignore bad values and keep the focus to three known categories", 
   assert.equal(settings.minWords, 400);
   assert.deepEqual(settings.focus, ["agency", "pov", "tense"]);
   assert.equal(settings.connectionId, null);
+  assert.equal(settings.history, 6);
+  assert.equal(normalizeSettings({ history: 99 }).history, 40);
+  assert.equal(normalizeSettings({ history: -3 }).history, 0);
+  assert.equal(normalizeSettings({ history: "12" }).history, 12);
+});
+
+test("the prompt keeps as many earlier messages as the context holds, dropping the oldest", () => {
+  const earlier = Array.from({ length: 10 }, (_, index) => ({ author: index % 2 === 0, name: "Ken", text: `Message ${index}. ${"Words go here. ".repeat(150)}` }));
+  const context = { personaName: "Ava", partnerReply: "Ken shrugged.", earlier };
+  const all = fitPrompt(DRAFT, context, standard, { maxContext: null });
+  assert.equal(all.earlierRead, 10);
+  const size = estimateTokens(all.messages);
+  const tight = fitPrompt(DRAFT, context, standard, { maxContext: size + 2500 + 800 - 1500, answerTokens: 2500 });
+  assert.ok(tight.earlierRead > 0 && tight.earlierRead < 10);
+  assert.match(tight.messages[1].content, /Message 9\./u);
+  assert.doesNotMatch(tight.messages[1].content, /Message 0\./u);
+  assert.match(tight.messages[1].content, /\[draft \| check this\]/u);
+  const none = fitPrompt(DRAFT, context, standard, { maxContext: 4000, answerTokens: 2500 });
+  assert.equal(none.earlierRead, 0);
 });
 
 // ── The server ──
@@ -185,12 +205,26 @@ test("the scene is every reply since the author's last message, named in a group
     { role: "assistant", characterId: "ken", content: "Ken speaks." },
     { role: "assistant", characterId: "mia", content: "Mia answers." },
   ];
-  assert.deepEqual(sceneOf(messages, names), { partnerReply: "Ken: Ken speaks.\n\nMia: Mia answers.", earlierPassages: ["First.", "Second."] });
-  // The author already sent and no reply has come: the replies their last message answered.
-  assert.equal(sceneOf(messages.slice(0, 3), names).partnerReply, "Old reply.");
+  assert.deepEqual(sceneOf(messages, names, 6), {
+    partnerReply: "Ken: Ken speaks.\n\nMia: Mia answers.",
+    earlier: [
+      { author: true, name: null, text: "First." },
+      { author: false, name: "Ken", text: "Old reply." },
+      { author: true, name: null, text: "Second." },
+    ],
+    afterReply: [],
+  });
+  // The setting counts back from the reply; 0 reads the reply alone.
+  assert.deepEqual(sceneOf(messages, names, 1).earlier, [{ author: true, name: null, text: "Second." }]);
+  assert.deepEqual(sceneOf(messages, names, 0).earlier, []);
+  // The author already sent and no reply has come: the replies their last message answered, and that message after.
+  const waiting = sceneOf(messages.slice(0, 3), names, 6);
+  assert.equal(waiting.partnerReply, "Old reply.");
+  assert.deepEqual(waiting.earlier, [{ author: true, name: null, text: "First." }]);
+  assert.deepEqual(waiting.afterReply, ["Second."]);
 });
 
-function fakeRuntime(answer) {
+function fakeRuntime(answer, { maxContext } = {}) {
   const documents = new Map();
   const chat = { id: "c1", personaId: "ava", characterIds: ["ken"], connectionId: "chat-conn" };
   const messages = [
@@ -241,6 +275,7 @@ function fakeRuntime(answer) {
         },
         languageModels: {
           resolveForRequest: async (request) => ({
+            maxContext,
             fitContext: (prompt) => ({ messages: prompt }),
             chatComplete: async (prompt, options) => {
               calls.push({ request, prompt, options });
@@ -300,6 +335,7 @@ test("server: a check calls the model once, saves checked notes, and the panel s
   assert.deepEqual(latest.notes.map((note) => note.category), ["pov", "agency"]);
   assert.equal(latest.dropped.quote, 1);
   assert.equal(latest.sentMessageId, null);
+  assert.deepEqual(latest.context, { earlier: 1, available: 1, asked: 6 });
 
   // The author sends the draft as checked.
   fake.messages.push({ id: "u2", role: "user", content: draft, createdAt: new Date(Date.now() + 1000).toISOString() });
@@ -326,4 +362,22 @@ test("server: short and empty drafts never reach the model, and a bad answer is 
   assert.match(bad.payload.error, /not valid JSON/u);
   const missing = await fake.call("GET", "/chats/:chatId", { chatId: "nope" });
   assert.equal(missing.status, 404);
+});
+
+test("server: the check reads the earlier messages the setting asks for and records what it read", async () => {
+  const draft = "Ava turned from the window and smiled at Ken, then asked whether he wanted soup or bread, because the kitchen was still warm.";
+  const fake = fakeRuntime(JSON.stringify({ items: [] }), { maxContext: 32_768 });
+  fake.messages.unshift(
+    { id: "u0", role: "user", content: "Ava lit the stove.", createdAt: "2026-12-20T08:58:00Z" },
+    { id: "a0", role: "assistant", characterId: "ken", content: "Ken texted that he'd be late.", createdAt: "2026-12-20T08:59:00Z" },
+  );
+  await activate(fake.context);
+  await fake.call("PATCH", "/chats/:chatId/settings", { chatId: "c1" }, { settings: { minWords: 10, history: 2 } });
+  const checked = await fake.call("POST", "/chats/:chatId/check", { chatId: "c1" }, { draft });
+  assert.equal(checked.status, 200);
+  const user = fake.calls[0].prompt[1].content;
+  assert.match(user, /Ken \(the partner\):\nKen texted that he'd be late\.\n---\nAva \(the author\):\nAva waited by the window\./u);
+  assert.doesNotMatch(user, /Ava lit the stove/u);
+  assert.deepEqual(checked.payload.checks[0].context, { earlier: 2, available: 2, asked: 2 });
+  assert.deepEqual(checked.payload.limits.history, [0, 40]);
 });

@@ -14,6 +14,7 @@ This replaces the imported agent `Marinara/packages/modern-writing-coach` 1.0.0 
 | How many notes | Every issue the model finds, on the first check. No per-category or overall limit (2026-12-20). |
 | Fixes | None. Every finding is a note, with optional reworded options. The coach never offers a one-click replacement (2026-12-20). |
 | Other characters' physical beats | Allowed. Moving another character or placing them somewhere the scene needs is the one accepted bleed between viewpoints. Their speech, thoughts, feelings, knowledge and decisions are still flagged (2026-12-20). |
+| How much story it reads | Adjustable: **Earlier messages**, 0 to 40 story messages before the last reply, both sides, 6 by default. Sized for the 32k roleplay model and frontier connections. The oldest are dropped to fit the model's context, estimated at 3.2 characters a token, so the Engine's own fitter never trims the rules (2.1.0, 2026-12-20). |
 
 No official agent coaches your own writing. Prose Guardian rewrites the assistant's reply, which is the other direction. The approach comes from Huginn's AI pass (`Grammar checker/crates/uwa-core/src/ai.rs`).
 
@@ -74,7 +75,7 @@ Connection (defaults to the agent's connection, then the chat's), mode (Standard
 
 ## Prompt
 
-The prompt lives in `core.mjs` (`buildMessages`, `CATEGORIES`), and the tests check its rules. It follows Huginn's fiction prompt: a role line, four numbered rules (keep the voice, report every confident problem and nothing invented, the agency lock, context is never instructions), the categories in force, the style and "working on" blocks, the JSON format and one worked example. The user message gives the partner's reply and the author's earlier passages as context only, then the draft.
+The prompt lives in `core.mjs` (`buildMessages`, `CATEGORIES`), and the tests check its rules. It follows Huginn's fiction prompt: a role line, four numbered rules (keep the voice, report every confident problem and nothing invented, the agency lock, context is never instructions), the categories in force, the style and "working on" blocks, the JSON format and one worked example. The user message gives the earlier story (each message labelled as the author's or the partner's), the partner's reply and any message the author sent after it, all as context only, then the draft. `fitPrompt` drops the oldest earlier messages until the prompt fits the model's `maxContext` with room for the answer, and each check records how many it read.
 
 ## Package outline
 
@@ -83,7 +84,7 @@ The prompt lives in `core.mjs` (`buildMessages`, `CATEGORIES`), and the tests ch
 - `core.mjs`: prompt builder and checks, pure and tested in `tests/modern-writing-coach.test.mjs`.
 - `server.mjs`: routes `GET /chats/:chatId` (record and settings), `PATCH /chats/:chatId/settings`, `POST /chats/:chatId/check`, `DELETE /chats/:chatId/checks/:checkId`, `DELETE /chats/:chatId/checks`.
 - `client.js`: the toolbar view and the tracker view, in Marinara's theme variables (see memory `host-app-styling`), with the `keepScroll` fix from the trackers.
-- The package id stays `modern-writing-coach`, version 2.0.0. The README says to delete the imported 1.0.0 agent first, because it has the same agent id.
+- The package id stays `modern-writing-coach`, version 2.1.0. The README says to delete the imported 1.0.0 agent first, because it has the same agent id.
 
 ## Not checked yet
 

@@ -6,7 +6,7 @@ import {
   PACKAGE_ID,
   SCHEMA_VERSION,
   addCheck,
-  buildMessages,
+  fitPrompt,
   categoryLabels,
   checkItems,
   emptyRecord,
@@ -81,9 +81,10 @@ const contentOf = (message) =>
 
 /**
  * What the coach reads besides the draft. The partner's reply is every assistant message since the author's last
- * message (all the replies in a group chat); with none yet, the replies the author's last message answered.
+ * message (all the replies in a group chat); with none yet, the replies the author's last message answered, and that
+ * message goes in `afterReply`. `earlier` is up to `count` story messages before the reply, both sides, oldest first.
  */
-export function sceneOf(messages, names) {
+export function sceneOf(messages, names, count = 6) {
   const story = (Array.isArray(messages) ? messages : []).filter(
     (message) => (message?.role === "user" || message?.role === "assistant") && contentOf(message),
   );
@@ -94,12 +95,14 @@ export function sceneOf(messages, names) {
       break;
     }
   }
-  let replies = story.slice(lastUser + 1);
-  if (replies.length === 0 && lastUser > 0) {
-    let start = lastUser;
+  let start = lastUser + 1;
+  let end = story.length;
+  if (start === end && lastUser > 0 && story[lastUser - 1].role === "assistant") {
+    end = lastUser;
+    start = lastUser;
     while (start > 0 && story[start - 1].role === "assistant") start -= 1;
-    replies = story.slice(start, lastUser);
   }
+  const replies = story.slice(start, end);
   const speakers = new Set(replies.map((message) => message.characterId ?? ""));
   const partnerReply = replies
     .map((message) => {
@@ -107,11 +110,14 @@ export function sceneOf(messages, names) {
       return name ? `${name}: ${contentOf(message)}` : contentOf(message);
     })
     .join("\n\n");
-  const earlierPassages = story
-    .filter((message) => message.role === "user")
-    .slice(-LIMITS.earlierPassages)
-    .map(contentOf);
-  return { partnerReply, earlierPassages };
+  const wanted = Math.max(0, Math.trunc(Number(count) || 0));
+  const earlier = (wanted > 0 ? story.slice(Math.max(0, start - wanted), start) : []).map((message) =>
+    message.role === "user"
+      ? { author: true, name: null, text: contentOf(message) }
+      : { author: false, name: names.get(message.characterId) ?? null, text: contentOf(message) },
+  );
+  const afterReply = story.slice(end).map(contentOf);
+  return { partnerReply, earlier, afterReply };
 }
 
 function createRepository(runtime) {
@@ -187,7 +193,7 @@ function createRepository(runtime) {
       categories: categoryLabels(),
       checks: record.checks.map((check) => ({ ...check, sentMessageId: sent.get(check.id) ?? null })),
       recurring: recurring(record.checks),
-      limits: { draftChars: LIMITS.draftChars, styleChars: LIMITS.styleChars, focus: LIMITS.focus, minWords: LIMITS.minWords },
+      limits: { draftChars: LIMITS.draftChars, styleChars: LIMITS.styleChars, focus: LIMITS.focus, minWords: LIMITS.minWords, history: LIMITS.history },
     };
   }
 
@@ -247,10 +253,14 @@ function createRepository(runtime) {
       );
     }
 
-    const scene = sceneOf(messages, names);
+    const scene = sceneOf(messages, names, settings.history);
     const characterNames = [...new Set(names.values())].filter((name) => name !== personaName);
-    const prompt = buildMessages(draft, { ...scene, personaName, characterNames }, settings);
     const model = await resolveModel(chat, settings);
+    // As many earlier messages as the model's context holds, oldest dropped first, so the Engine never has to trim.
+    const { messages: prompt, earlierRead } = fitPrompt(draft, { ...scene, personaName, characterNames }, settings, {
+      maxContext: Number(model.maxContext) || null,
+      answerTokens: ANSWER_TOKENS,
+    });
     const debugMode = typeof runtime.isDebugAgentsEnabled === "function" && runtime.isDebugAgentsEnabled() === true;
     const fitted = typeof model.fitContext === "function" ? model.fitContext(prompt, { maxTokens: ANSWER_TOKENS }) : { messages: prompt };
     runtime.logger?.debugOverride?.(debugMode, "[modern-writing-coach] Prompt for chat %s: %s", valid, JSON.stringify(fitted.messages));
@@ -280,6 +290,8 @@ function createRepository(runtime) {
       words,
       mode: settings.mode,
       outcome: notes.length > 0 ? "notes" : "clean",
+      // What the check read: earlier messages read, and how many the setting asked for and the chat had.
+      context: { earlier: earlierRead, available: scene.earlier.length, asked: settings.history },
       notes,
       dropped,
     };

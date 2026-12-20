@@ -14,7 +14,7 @@ Spelling, grammar and punctuation are left to Huginn, which underlines them as y
 
 ## Check a draft
 
-Write your message as usual, then select **Check draft**, in the coach's chat window or in its tracker section. The coach reads the message box, your partner's last reply, your previous two messages, and the names of your persona and the characters. It makes one model call and lists every problem it finds, in the order they appear in your draft.
+Write your message as usual, then select **Check draft**, in the coach's chat window or in its tracker section. The coach reads the message box, your partner's last reply, the earlier messages you choose under **Earlier messages** (both sides, 6 by default), and the names of your persona and the characters. It doesn't read character cards, lorebooks or summaries. It makes one model call and lists every problem it finds, in the order they appear in your draft.
 
 - Select a note's quoted words to select them in the message box.
 - **Why** explains the note with a short example.
@@ -57,6 +57,7 @@ Under each check, **Left out** counts what was dropped and why.
 | Connection | The model that writes the notes. |
 | Mode | Standard (all eight categories) or Light (four). |
 | Minimum words | Shorter drafts aren't checked. 40 by default. |
+| Earlier messages | How many story messages before the last reply the coach reads, yours and your partner's, from 0 to 40. 6 by default. More catches more continuity slips but makes each check slower and costlier. When the model's context can't hold them all, the oldest are left out, and the check says how many it read. |
 | Narration tense | Auto reads it from your earlier messages. Set Past or Present to be sure. |
 | Person | First, second or third person narration. Auto leaves it to the model. |
 | Your style | How you write on purpose. The coach treats it as your voice, never as a mistake. |
