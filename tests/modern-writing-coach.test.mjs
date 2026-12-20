@@ -7,6 +7,9 @@ import {
   checkItems,
   estimateTokens,
   fitPrompt,
+  keyMatches,
+  matchLore,
+  trackerText,
   dialogueRanges,
   findQuote,
   normalizeSettings,
@@ -179,6 +182,99 @@ test("settings ignore bad values and keep the focus to three known categories", 
   assert.equal(normalizeSettings({ history: "12" }).history, 12);
 });
 
+test("settings for cards, trackers and lorebook entries", () => {
+  assert.deepEqual([standard.cards, standard.trackers, standard.lorebook, standard.loreEntries], [true, true, true, 8]);
+  const off = normalizeSettings({ cards: false, trackers: "no", lorebook: false, loreEntries: 99 });
+  assert.deepEqual([off.cards, off.trackers, off.lorebook, off.loreEntries], [false, true, false, 30]);
+  assert.equal(normalizeSettings({ loreEntries: 0 }).loreEntries, 1);
+});
+
+// ── Lorebooks ──
+
+const CHAT = { id: "c1", characterIds: ["ken"], personaId: "ava", activeLorebookIds: [], excludedLorebookIds: [], entryOverrides: {} };
+
+test("lorebook keys match like the chat's: substring, whole word, regex and case", () => {
+  assert.ok(keyMatches("harb", "The Harbour", {}));
+  assert.ok(!keyMatches("moon", "a honeymoon", { matchWholeWords: true }));
+  assert.ok(keyMatches("moon", "the moon, rising", { matchWholeWords: true }));
+  assert.ok(keyMatches("harbou?r", "the HARBOR", { useRegex: true }));
+  assert.ok(!keyMatches("Harbor", "the harbor", { caseSensitive: true }));
+  // A broken regex falls back to a plain substring; a runaway one is stopped and does the same.
+  assert.ok(keyMatches("[harbor", "the [harbor gate", { useRegex: true }));
+  const started = Date.now();
+  assert.ok(!keyMatches("(a+)+$", `${"a".repeat(40)}b`, { useRegex: true }));
+  assert.ok(Date.now() - started < 2000);
+});
+
+test("only the chat's lorebooks count, and entries follow their keys, logic, filters and overrides", () => {
+  const entry = (id, more) => ({ id, name: id, content: `About ${id}.`, enabled: true, order: 0, ...more });
+  const books = [
+    {
+      id: "world",
+      data: { name: "World", isGlobal: true },
+      entries: [
+        entry("harbor", { keys: ["harbor"], order: 2 }),
+        entry("tide", { keys: JSON.stringify(["tide"]), order: 1 }),
+        entry("both", { keys: ["harbor"], selective: true, secondaryKeys: ["night"], selectiveLogic: "and_all" }),
+        entry("not", { keys: ["harbor"], selective: true, secondaryKeys: ["tide"], selectiveLogic: "not" }),
+        entry("rule", { constant: true }),
+        entry("off", { keys: ["harbor"], enabled: false }),
+        entry("muted", { keys: ["harbor"] }),
+        entry("onlyMia", { keys: ["harbor"], characterFilterMode: "include", characterFilterIds: ["mia"] }),
+      ],
+    },
+    { id: "ken-book", data: { name: "Ken", characterIds: ["ken"] }, entries: [entry("ken", { keys: ["Ken"] })] },
+    { id: "other", data: { name: "Other chat", chatId: "c2" }, entries: [entry("elsewhere", { keys: ["harbor"] })] },
+    { id: "excluded", data: { name: "Excluded", isGlobal: true }, entries: [entry("gone", { keys: ["harbor"] })] },
+    { id: "specific", data: { name: "Scoped", isGlobal: true, scope: { mode: "specific", chatIds: ["c2"] } }, entries: [entry("scoped", { keys: ["harbor"] })] },
+  ];
+  const chat = { ...CHAT, excludedLorebookIds: ["excluded"], entryOverrides: { muted: { enabled: false } } };
+  const { entries, found } = matchLore(books, "Ken walked to the harbor as the tide turned.", chat, { limit: 10 });
+  // Keyword matches by entry order across the chat's books, then constant entries.
+  assert.deepEqual(entries.map((item) => item.id), ["ken", "tide", "harbor", "rule"]);
+  assert.equal(found, 4);
+  assert.equal(entries[1].book, "World");
+  const limited = matchLore(books, "Ken walked to the harbor as the tide turned.", chat, { limit: 2 });
+  assert.deepEqual(limited.entries.map((item) => item.id), ["ken", "tide"]);
+  assert.equal(limited.found, 4);
+});
+
+test("cards, trackers and lore go in the prompt as context, and continuity covers them", () => {
+  const trackers = { scene: { location: "The kitchen", time: "Evening" }, people: [{ name: "Ken", rows: [["Outfit", "Grey coat"]] }], persona: [["Outfit", "Apron"]] };
+  assert.equal(trackerText(trackers, "Ava"), "Scene: Time: Evening; Location: The kitchen\nAva: Outfit: Apron\nKen: Outfit: Grey coat");
+  const [system, user] = buildMessages(DRAFT, {
+    personaName: "Ava",
+    cards: [{ persona: true, name: "Ava", text: "Description: A baker." }, { persona: false, name: "Ken", text: "Description: A sailor." }],
+    trackers,
+    lore: [{ name: "Harbor", book: "World", text: "Closes at dusk." }],
+    partnerReply: "Ken shrugged.",
+  }, standard);
+  assert.match(system.content, /character cards, trackers, lorebook entries/u);
+  assert.match(system.content, /- continuity: .*the character cards, the trackers or the lorebook entries/u);
+  assert.match(user.content, /^\[character cards \| context only\]\nAva \(the author's character\):\nDescription: A baker\.\n---\nKen \(the partner's character\):\nDescription: A sailor\.\n\n\[trackers, as of the partner's last reply \| context only\]\nScene: Time: Evening/u);
+  assert.match(user.content, /\[lorebook entries the scene mentions \| context only\]\nHarbor \(World\):\nCloses at dusk\.\n\n\[partner's last reply/u);
+});
+
+test("when the context is full, earlier messages go first, then lore, then cards, then trackers", () => {
+  const big = (label) => `${label}. ${"Words go here. ".repeat(200)}`;
+  const context = {
+    personaName: "Ava",
+    partnerReply: "Ken shrugged.",
+    earlier: [{ author: true, text: big("Earlier") }],
+    lore: [{ name: "L1", text: big("Lore one") }, { name: "L2", text: big("Lore two") }],
+    cards: [{ persona: false, name: "Ken", text: big("Card") }],
+    trackers: { scene: { location: "Kitchen" } },
+  };
+  const full = estimateTokens(fitPrompt(DRAFT, context, standard).messages);
+  const step = (tokens) => fitPrompt(DRAFT, context, standard, { maxContext: full + 2500 + 576 - tokens, answerTokens: 2500 }); // 576: the safety margin below 25.6k
+  const one = step(300);
+  assert.deepEqual([one.earlierRead, one.loreRead, one.cardsRead, one.trackersRead], [0, 2, 1, true]);
+  const two = step(1200);
+  assert.deepEqual([two.earlierRead, two.loreRead, two.cardsRead, two.trackersRead], [0, 1, 1, true]);
+  const bare = fitPrompt(DRAFT, context, standard, { maxContext: 3500, answerTokens: 2500 });
+  assert.deepEqual([bare.earlierRead, bare.loreRead, bare.cardsRead, bare.trackersRead], [0, 0, 0, false]);
+});
+
 test("the prompt keeps as many earlier messages as the context holds, dropping the oldest", () => {
   const earlier = Array.from({ length: 10 }, (_, index) => ({ author: index % 2 === 0, name: "Ken", text: `Message ${index}. ${"Words go here. ".repeat(150)}` }));
   const context = { personaName: "Ava", partnerReply: "Ken shrugged.", earlier };
@@ -213,6 +309,7 @@ test("the scene is every reply since the author's last message, named in a group
       { author: true, name: null, text: "Second." },
     ],
     afterReply: [],
+    speakerIds: ["ken", "mia"],
   });
   // The setting counts back from the reply; 0 reads the reply alone.
   assert.deepEqual(sceneOf(messages, names, 1).earlier, [{ author: true, name: null, text: "Second." }]);
@@ -224,7 +321,7 @@ test("the scene is every reply since the author's last message, named in a group
   assert.deepEqual(waiting.afterReply, ["Second."]);
 });
 
-function fakeRuntime(answer, { maxContext } = {}) {
+function fakeRuntime(answer, { maxContext, persona = { name: "Ava" }, character = { name: "Ken" }, lorebooks, gameState } = {}) {
   const documents = new Map();
   const chat = { id: "c1", personaId: "ava", characterIds: ["ken"], connectionId: "chat-conn" };
   const messages = [
@@ -266,12 +363,14 @@ function fakeRuntime(answer, { maxContext } = {}) {
         persistence: {
           documents: store,
           getChat: async (id) => (id === chat.id ? chat : null),
+          ...(gameState ? { getGameState: async () => gameState } : {}),
           listMessages: async () => messages,
           withChatLock: async (id, fn) => fn(),
         },
         resources: {
-          listPersonas: async () => [{ id: "ava", data: { name: "Ava" } }],
-          listCharacters: async () => [{ id: "ken", data: JSON.stringify({ name: "Ken" }) }],
+          listPersonas: async () => [{ id: "ava", data: persona }],
+          listCharacters: async () => [{ id: "ken", data: JSON.stringify(character) }],
+          ...(lorebooks ? { listLorebooks: async () => lorebooks } : {}),
         },
         languageModels: {
           resolveForRequest: async (request) => ({
@@ -302,7 +401,7 @@ function fakeRuntime(answer, { maxContext } = {}) {
     await routes[`${method} ${path}`]({ params, body }, reply);
     return { status, payload };
   };
-  return { context, chat, messages, calls, call };
+  return { context, chat, messages, calls, call, documents };
 }
 
 test("server: a check calls the model once, saves checked notes, and the panel shows them", async () => {
@@ -335,7 +434,7 @@ test("server: a check calls the model once, saves checked notes, and the panel s
   assert.deepEqual(latest.notes.map((note) => note.category), ["pov", "agency"]);
   assert.equal(latest.dropped.quote, 1);
   assert.equal(latest.sentMessageId, null);
-  assert.deepEqual(latest.context, { earlier: 1, available: 1, asked: 6 });
+  assert.deepEqual(latest.context, { earlier: 1, available: 1, asked: 6, cards: { read: 0, available: 0 }, trackers: false, lore: { read: 0, available: 0, found: 0 } });
 
   // The author sends the draft as checked.
   fake.messages.push({ id: "u2", role: "user", content: draft, createdAt: new Date(Date.now() + 1000).toISOString() });
@@ -378,6 +477,50 @@ test("server: the check reads the earlier messages the setting asks for and reco
   const user = fake.calls[0].prompt[1].content;
   assert.match(user, /Ken \(the partner\):\nKen texted that he'd be late\.\n---\nAva \(the author\):\nAva waited by the window\./u);
   assert.doesNotMatch(user, /Ava lit the stove/u);
-  assert.deepEqual(checked.payload.checks[0].context, { earlier: 2, available: 2, asked: 2 });
+  assert.deepEqual(checked.payload.checks[0].context, { earlier: 2, available: 2, asked: 2, cards: { read: 0, available: 0 }, trackers: false, lore: { read: 0, available: 0, found: 0 } });
   assert.deepEqual(checked.payload.limits.history, [0, 40]);
+});
+
+test("server: cards, the Modern trackers, the scene and matching lore reach the prompt", async () => {
+  const draft = "Ava turned from the window and smiled at Ken, then asked whether the harbor was still open tonight.";
+  const fake = fakeRuntime(JSON.stringify({ items: [] }), {
+    persona: { name: "Ava", description: "A baker with flour on her sleeves." },
+    character: { name: "Ken", description: "A tired sailor.", personality: "Dry." },
+    gameState: { date: null, time: "Night", location: "Ava's kitchen", weather: "Rain", temperature: null, presentCharacterIds: ["ken"] },
+    lorebooks: [
+      { id: "world", data: { name: "World", isGlobal: true }, entries: [{ id: "e1", name: "Harbor", keys: ["harbor"], content: "The harbor closes at dusk.", enabled: true }, { id: "e2", name: "Mountain", keys: ["mountain"], content: "Far away.", enabled: true }] },
+    ],
+  });
+  fake.documents.set("modern-character-tracker/modern-character-tracker:chat:c1", {
+    kind: "modern-character-tracker-state",
+    data: { states: { "a1:0": { people: [
+      { key: "char:ken", name: "Ken", here: true, rows: [{ id: "outfit", label: "Outfit", value: "Wet grey coat" }, { id: "thoughts", label: "Thoughts", value: "She looks upset." }] },
+      { key: "npc:mia", name: "Mia", here: false, rows: [{ id: "outfit", label: "Outfit", value: "Red dress" }] },
+    ] } } },
+  });
+  fake.documents.set("modern-persona-tracker/modern-persona-tracker:chat:c1", {
+    kind: "modern-persona-tracker-state",
+    data: { states: { "a1:0": { rows: [{ id: "outfit", label: "Outfit", value: "Apron" }] } } },
+  });
+  await activate(fake.context);
+  await fake.call("PATCH", "/chats/:chatId/settings", { chatId: "c1" }, { settings: { minWords: 5 } });
+  const checked = await fake.call("POST", "/chats/:chatId/check", { chatId: "c1" }, { draft });
+  assert.equal(checked.status, 200);
+  const user = fake.calls[0].prompt[1].content;
+  assert.match(user, /Ava \(the author's character\):\nDescription: A baker with flour on her sleeves\./u);
+  assert.match(user, /Ken \(the partner's character\):\nDescription: A tired sailor\.\nPersonality: Dry\./u);
+  assert.match(user, /Scene: Time: Night; Location: Ava's kitchen; Weather: Rain\nAva: Outfit: Apron\nKen: Outfit: Wet grey coat/u);
+  assert.doesNotMatch(user, /She looks upset|Red dress|Far away/u);
+  assert.match(user, /Harbor \(World\):\nThe harbor closes at dusk\./u);
+  assert.deepEqual(checked.payload.checks[0].context, {
+    earlier: 1, available: 1, asked: 6,
+    cards: { read: 2, available: 2 }, trackers: true, lore: { read: 1, available: 1, found: 1 },
+  });
+
+  // Turned off, none of it is read.
+  fake.calls.length = 0;
+  await fake.call("PATCH", "/chats/:chatId/settings", { chatId: "c1" }, { settings: { cards: false, trackers: false, lorebook: false } });
+  const bare = await fake.call("POST", "/chats/:chatId/check", { chatId: "c1" }, { draft });
+  assert.doesNotMatch(fake.calls[0].prompt[1].content, /character cards|trackers, as of|lorebook entries/u);
+  assert.deepEqual(bare.payload.checks[0].context, { earlier: 1, available: 1, asked: 6, cards: null, trackers: null, lore: null });
 });

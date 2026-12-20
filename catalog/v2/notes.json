@@ -872,6 +872,12 @@
     "modern-writing-coach": {
       "versions": [
         {
+          "version": "2.2.0",
+          "date": "2026-12-20",
+          "notes": "- **Also read** settings, each on by default:\n  - **Character cards:** your persona's and the characters' descriptions.\n  - **Trackers:** the scene (time, place, weather) and the Modern Character and Persona Tracker rows, such as outfits. Private thoughts are left out.\n  - **Lorebook entries:** only entries whose keys match the draft or the messages the coach reads, by the chat's keyword and regex rules. **Lorebook entries, at most** caps them, 8 by default.\n- When the model's context is full, the oldest earlier messages go first, then lorebook entries, cards and trackers.\n- Continuity notes now cover the cards, trackers and lorebook entries.\n- Each check lists everything it read.",
+          "highlight": true
+        },
+        {
           "version": "2.1.0",
           "date": "2026-12-20",
           "notes": "- New **Earlier messages** setting: how many story messages before the last reply the coach reads, yours and your partner's. 6 by default, up to 40. It used to read only your last two messages.\n- The coach fits the earlier messages to the model's context, leaving out the oldest when they don't fit, and each check says how many it read.\n- The **Check draft** hint now says the coach reads the recent story, not only the message box.",

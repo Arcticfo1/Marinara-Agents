@@ -3389,7 +3389,7 @@
         },
         "id": "modern-writing-coach",
         "name": "Modern Writing Coach",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "description": "Checks your draft before you send it and points out scene-craft problems: writing another character's words or feelings, POV slips, tense drift, continuity, an unanswered question, telling instead of showing, pacing, and a reply with nothing to answer. Notes only, never rewrites. Add the Agent in Chat Settings → Agents for Roleplay mode, then use Check draft in its chat window.",
         "engine": {
           "min": "2.5.0",
@@ -3418,18 +3418,18 @@
           },
           {
             "path": "server.mjs",
-            "sha256": "4dd4be4ce1ffc2dc48f3602cf46143100af0bc37928b1ef4c28a2ac70916eca5",
-            "bytes": 15019
+            "sha256": "2a8768ed67f890912d0b3e46adea78374408d9589580a1bec8812f36c0bc7167",
+            "bytes": 20645
           },
           {
             "path": "core.mjs",
-            "sha256": "ddc3f8871d1930758d6438ecd18b78939dde5e0f6caf9ea40c8a5258d0fb0432",
-            "bytes": 25887
+            "sha256": "c0b58ee8981fa887ab64c4524091b42536b1bc4465f6ec48720d05593be70004",
+            "bytes": 37786
           },
           {
             "path": "client.js",
-            "sha256": "0d26b99684235601b7e5d4ea25ff3aef2cd2c816d8d22538ae73ff8c6a1f1cce",
-            "bytes": 50090
+            "sha256": "02ca7935940e117812dd9bb0da457497a2e9901caf5a3a7d72a4312c2d10a59d",
+            "bytes": 52934
           }
         ],
         "permissions": [
@@ -3442,9 +3442,9 @@
       },
       "category": "writer",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-writing-coach-2.1.0.zip",
-        "sha256": "ce94e037b6ab1bc456da3bc9cacc4db37fd7cb4ddebb9046c4ce4e99357f371a",
-        "bytes": 93809
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-writing-coach-2.2.0.zip",
+        "sha256": "e60336cf2381ddda2b071bbb8d4ccd031d456e5bfc1273a085faede9aec249d6",
+        "bytes": 114178
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-writing-coach/README.md"
     },

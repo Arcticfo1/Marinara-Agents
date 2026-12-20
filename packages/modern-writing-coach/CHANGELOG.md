@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0 — 2026-12-20
+
+- **Also read** settings, each on by default:
+  - **Character cards:** your persona's and the characters' descriptions.
+  - **Trackers:** the scene (time, place, weather) and the Modern Character and Persona Tracker rows, such as outfits. Private thoughts are left out.
+  - **Lorebook entries:** only entries whose keys match the draft or the messages the coach reads, by the chat's keyword and regex rules. **Lorebook entries, at most** caps them, 8 by default.
+- When the model's context is full, the oldest earlier messages go first, then lorebook entries, cards and trackers.
+- Continuity notes now cover the cards, trackers and lorebook entries.
+- Each check lists everything it read.
+
 ## 2.1.0 — 2026-12-20
 
 - New **Earlier messages** setting: how many story messages before the last reply the coach reads, yours and your partner's. 6 by default, up to 40. It used to read only your last two messages.

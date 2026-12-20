@@ -168,10 +168,18 @@
   /** What a check read besides the draft, or null for checks saved before 2.1.0. */
   const contextText = (context) => {
     if (!context || typeof context !== "object" || !Number.isFinite(context.earlier)) return null;
-    const read = context.earlier === 0 ? "Read the last reply only" : `Read the last reply and ${plural(context.earlier, "earlier message")}`;
-    if (context.earlier < (context.available ?? 0)) return `${read}: the model's context had no room for ${context.available - context.earlier} more.`;
-    if (context.asked > 0 && context.earlier < context.asked) return `${read}: that's all the chat has so far.`;
-    return `${read}.`;
+    const parts = ["the last reply"];
+    if (context.earlier > 0) parts.push(plural(context.earlier, "earlier message"));
+    if (context.cards?.read > 0) parts.push(plural(context.cards.read, "character card"));
+    if (context.trackers === true) parts.push("the trackers");
+    if (context.lore?.read > 0) parts.push(plural(context.lore.read, "lorebook entry", "lorebook entries"));
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+    const notes = [];
+    const left = (context.available ?? 0) - context.earlier + Math.max(0, (context.cards?.available ?? 0) - (context.cards?.read ?? 0)) + Math.max(0, (context.lore?.available ?? 0) - (context.lore?.read ?? 0));
+    if (left > 0) notes.push(`the model's context had no room for ${left} more`);
+    if (context.lore && context.lore.found > context.lore.available) notes.push(`${context.lore.found - context.lore.available} more lorebook ${context.lore.found - context.lore.available === 1 ? "entry" : "entries"} matched past your limit`);
+    if (context.asked > 0 && context.earlier === context.available && context.earlier < context.asked) notes.push("that's all the earlier messages the chat has");
+    return `Read ${list}${notes.length > 0 ? `; ${notes.join("; ")}` : ""}.`;
   };
 
   function firstWords(value, count = 8) {
@@ -241,6 +249,11 @@
     button:disabled { opacity: 0.45; cursor: default; }
     form { display: grid; gap: 0.5rem; }
     .field { display: grid; gap: 0.15rem; }
+    .sources { border: 0; padding: 0; margin: 0; display: grid; gap: 0.375rem; }
+    .check { display: flex; gap: 0.5rem; align-items: flex-start; }
+    .check input { flex: none; width: 1rem; height: 1rem; min-height: 0; margin: 0.15rem 0 0; padding: 0; accent-color: var(--primary, #a78bfa); }
+    .check label { cursor: pointer; }
+    .check label { display: grid; gap: 0.125rem; }
     .field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.375rem; }
     .hint { margin: 0; color: var(--muted-foreground, #a1a1aa); font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); line-height: 1.35; }
     input, select, textarea { width: 100%; min-height: 1.9rem; margin: 0; padding: 0.2rem 0.4rem; border: 1px solid var(--border, #3f3f46);
@@ -784,11 +797,11 @@
       const saved = this._data?.settings ?? {};
       const draft = this._settingsDraft ?? { ...saved, focus: [...(saved.focus ?? [])] };
       const categories = Array.isArray(this._data?.categories) ? this._data.categories : [];
-      const limits = this._data?.limits ?? { styleChars: 2000, focus: 3, minWords: [0, 400], history: [0, 40] };
+      const limits = this._data?.limits ?? { styleChars: 2000, focus: 3, minWords: [0, 400], history: [0, 40], loreEntries: [1, 30] };
       const edit = (key, value) => {
         const wasClean = !this._settingsDraft;
         this._settingsDraft = { ...draft, ...this._settingsDraft, [key]: value };
-        if (wasClean || key === "focus" || key === "mode") this.render();
+        if (wasClean || key === "focus" || key === "mode" || key === "lorebook") this.render();
       };
 
       const connection = h("select", { id: "coach-connection", onchange: (event) => edit("connectionId", event.target.value || null) });
@@ -810,6 +823,11 @@
         const element = h("select", { id, onchange: (event) => edit(key, event.target.value) }, choices.map(([value, label]) => h("option", { value }, label)));
         element.value = draft[key];
         return element;
+      };
+      const toggle = (id, key, label, hint) => {
+        const box = h("input", { id, type: "checkbox", onchange: (event) => edit(key, event.target.checked) });
+        box.checked = draft[key] !== false;
+        return h("div", { class: "check" }, box, h("label", { for: id }, h("span", {}, label), h("span", { class: "hint" }, hint)));
       };
       const field = (id, label, control, hint) => h("div", { class: "field" }, h("label", { class: "label", for: id }, label), control, hint ? h("p", { class: "hint" }, hint) : null);
 
@@ -881,6 +899,29 @@
             oninput: (event) => edit("history", Number(event.target.value)),
           }),
           "Story messages before the last reply, yours and your partner's, for continuity, tense and POV. More catches more but makes each check slower and costlier. If the model's context is full, the oldest are left out.",
+        ),
+        h(
+          "fieldset",
+          { class: "field sources" },
+          h("legend", { class: "label" }, "Also read"),
+          toggle("coach-cards", "cards", "Character cards", "Your persona's and the characters' descriptions."),
+          toggle("coach-trackers", "trackers", "Trackers", "The scene (time, place, weather) and the Modern Character and Persona Tracker rows, such as outfits. Private thoughts are left out."),
+          toggle("coach-lorebook", "lorebook", "Lorebook entries", "Only entries whose keys match the draft or the messages it reads, by the same keyword and regex rules as the chat."),
+          draft.lorebook === false
+            ? null
+            : field(
+                "coach-lore-entries",
+                "Lorebook entries, at most",
+                h("input", {
+                  id: "coach-lore-entries",
+                  type: "number",
+                  inputmode: "numeric",
+                  min: limits.loreEntries[0],
+                  max: limits.loreEntries[1],
+                  value: String(draft.loreEntries ?? 8),
+                  oninput: (event) => edit("loreEntries", Number(event.target.value)),
+                }),
+              ),
         ),
         h("p", { class: "hint" }, draft.mode === "light" ? "Light checks agency, POV, tense and continuity only." : "Standard checks all eight categories."),
         h(

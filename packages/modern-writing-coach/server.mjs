@@ -7,6 +7,7 @@ import {
   SCHEMA_VERSION,
   addCheck,
   fitPrompt,
+  matchLore,
   categoryLabels,
   checkItems,
   emptyRecord,
@@ -76,6 +77,51 @@ function nameOf(record) {
   return typeof data?.name === "string" && data.name.trim() ? data.name.trim() : null;
 }
 
+/** A card's text for the coach: the fields that say who someone is and where the story stands. */
+export function cardText(data, fields) {
+  const record = parseJsonField(data, {});
+  return fields
+    .map(([key, label]) => [label, typeof record?.[key] === "string" ? record[key].trim() : ""])
+    .filter(([, value]) => value)
+    .map(([label, value]) => `${label}: ${value}`)
+    .join("\n");
+}
+
+const CHARACTER_FIELDS = [
+  ["description", "Description"],
+  ["personality", "Personality"],
+  ["scenario", "Scenario"],
+];
+const PERSONA_FIELDS = [
+  ["description", "Description"],
+  ["appearance", "Appearance"],
+];
+
+// The Modern trackers' saved state, read as they resolve it: the rows of the newest reply that has some. Private
+// thoughts are left out, because the author's character can't know them.
+const TRACKERS = {
+  characters: { packageId: "modern-character-tracker", kind: "modern-character-tracker-state" },
+  persona: { packageId: "modern-persona-tracker", kind: "modern-persona-tracker-state" },
+};
+
+export function trackerState(document, messages, field) {
+  const states = parseJsonField(document?.states, {});
+  if (!states || typeof states !== "object") return null;
+  for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== "assistant" || typeof message.id !== "string") continue;
+    const swipe = Number.isInteger(message.activeSwipeIndex) && message.activeSwipeIndex >= 0 ? message.activeSwipeIndex : 0;
+    const state = states[`${message.id}:${swipe}`];
+    if (Array.isArray(state?.[field])) return state[field];
+  }
+  return Array.isArray(states.base?.[field]) ? states.base[field] : null;
+}
+
+export const rowPairs = (rows) =>
+  (Array.isArray(rows) ? rows : [])
+    .filter((row) => row && typeof row === "object" && row.id !== "thoughts" && typeof row.value === "string" && row.value.trim())
+    .map((row) => [typeof row.label === "string" && row.label.trim() ? row.label.trim() : "Note", row.value.trim()]);
+
 const contentOf = (message) =>
   typeof message?.content === "string" ? message.content.trim() : "";
 
@@ -117,7 +163,7 @@ export function sceneOf(messages, names, count = 6) {
       : { author: false, name: names.get(message.characterId) ?? null, text: contentOf(message) },
   );
   const afterReply = story.slice(end).map(contentOf);
-  return { partnerReply, earlier, afterReply };
+  return { partnerReply, earlier, afterReply, speakerIds: [...speakers].filter(Boolean) };
 }
 
 function createRepository(runtime) {
@@ -179,7 +225,52 @@ function createRepository(runtime) {
       const name = nameOf(record);
       if (name && typeof record?.id === "string") names.set(record.id, name);
     }
-    return { names, personaName: nameOf(personas?.[0]) };
+    return { names, personaName: nameOf(personas?.[0]), characters: characters ?? [], persona: personas?.[0] ?? null, characterIds: ids };
+  }
+
+  /** Cards for the check: the persona's, then the characters who spoke last, then the rest of the chat's. */
+  function cardsFor({ characters, persona, personaName }, scene) {
+    const cards = [];
+    const personaText = persona ? cardText(persona.data, PERSONA_FIELDS) : "";
+    if (personaText) cards.push({ persona: true, name: personaName, text: personaText });
+    const speakers = new Set(scene.speakerIds ?? []);
+    const ordered = [...characters].sort((left, right) => Number(speakers.has(right?.id)) - Number(speakers.has(left?.id)));
+    for (const record of ordered.slice(0, 12)) {
+      const textValue = cardText(record?.data, CHARACTER_FIELDS);
+      if (textValue) cards.push({ persona: false, name: nameOf(record), text: textValue });
+    }
+    return cards;
+  }
+
+  async function readTrackers(chatId, messages) {
+    const read = async ({ packageId, kind }) => {
+      const document = await persistence.documents.getById(packageId, `${packageId}:chat:${chatId}`).catch(() => null);
+      return document?.kind === kind ? document.data : null;
+    };
+    const [scene, characters, persona] = await Promise.all([
+      typeof persistence.getGameState === "function" ? persistence.getGameState(chatId).catch(() => null) : null,
+      read(TRACKERS.characters),
+      read(TRACKERS.persona),
+    ]);
+    const people = (trackerState(characters, messages, "people") ?? [])
+      .filter((person) => person && typeof person === "object" && person.here !== false)
+      .map((person) => ({ name: typeof person.name === "string" ? person.name : "", rows: rowPairs(person.rows) }));
+    return { scene: scene ?? null, people, persona: rowPairs(trackerState(persona, messages, "rows")) };
+  }
+
+  async function readLore(chat, characterIds, subject, limit) {
+    if (typeof resources.listLorebooks !== "function") return { entries: [], found: 0 };
+    const metadata = parseJsonField(chat.metadata, {});
+    const list = (value) => (Array.isArray(value) ? value.filter((id) => typeof id === "string") : []);
+    const books = await resources.listLorebooks().catch(() => []);
+    return matchLore(books, subject, {
+      id: chat.id,
+      characterIds,
+      personaId: typeof chat.personaId === "string" ? chat.personaId : null,
+      activeLorebookIds: list(metadata?.activeLorebookIds),
+      excludedLorebookIds: list(metadata?.excludedLorebookIds),
+      entryOverrides: parseJsonField(metadata?.entryStateOverrides ?? metadata?.lorebookEntryStateOverrides, {}),
+    }, { limit });
   }
 
   async function panel(chatId) {
@@ -193,7 +284,7 @@ function createRepository(runtime) {
       categories: categoryLabels(),
       checks: record.checks.map((check) => ({ ...check, sentMessageId: sent.get(check.id) ?? null })),
       recurring: recurring(record.checks),
-      limits: { draftChars: LIMITS.draftChars, styleChars: LIMITS.styleChars, focus: LIMITS.focus, minWords: LIMITS.minWords, history: LIMITS.history },
+      limits: { draftChars: LIMITS.draftChars, styleChars: LIMITS.styleChars, focus: LIMITS.focus, minWords: LIMITS.minWords, history: LIMITS.history, loreEntries: LIMITS.loreEntries },
     };
   }
 
@@ -243,7 +334,8 @@ function createRepository(runtime) {
         code: "draft_too_long",
       });
     }
-    const [{ record }, messages, { names, personaName }] = await Promise.all([read(valid), persistence.listMessages(valid), people(chat)]);
+    const [{ record }, messages, cast] = await Promise.all([read(valid), persistence.listMessages(valid), people(chat)]);
+    const { names, personaName } = cast;
     const settings = record.settings;
     const words = wordCount(draft);
     if (words < settings.minWords) {
@@ -255,12 +347,20 @@ function createRepository(runtime) {
 
     const scene = sceneOf(messages, names, settings.history);
     const characterNames = [...new Set(names.values())].filter((name) => name !== personaName);
+    // The lorebook keys are matched against what the coach reads: the draft, the partner's reply, the earlier messages.
+    const subject = [draft, scene.partnerReply, ...scene.earlier.map((entry) => entry.text), ...scene.afterReply].join("\n\n");
+    const [trackers, lore] = await Promise.all([
+      settings.trackers ? readTrackers(valid, messages) : null,
+      settings.lorebook ? readLore(chat, cast.characterIds, subject, settings.loreEntries) : { entries: [], found: 0 },
+    ]);
+    const cards = settings.cards ? cardsFor(cast, scene) : [];
     const model = await resolveModel(chat, settings);
-    // As many earlier messages as the model's context holds, oldest dropped first, so the Engine never has to trim.
-    const { messages: prompt, earlierRead } = fitPrompt(draft, { ...scene, personaName, characterNames }, settings, {
+    // Fitted to the model's context, so the Engine never has to trim: the oldest earlier messages go first.
+    const plan = fitPrompt(draft, { ...scene, personaName, characterNames, cards, trackers, lore: lore.entries }, settings, {
       maxContext: Number(model.maxContext) || null,
       answerTokens: ANSWER_TOKENS,
     });
+    const { messages: prompt, earlierRead } = plan;
     const debugMode = typeof runtime.isDebugAgentsEnabled === "function" && runtime.isDebugAgentsEnabled() === true;
     const fitted = typeof model.fitContext === "function" ? model.fitContext(prompt, { maxTokens: ANSWER_TOKENS }) : { messages: prompt };
     runtime.logger?.debugOverride?.(debugMode, "[modern-writing-coach] Prompt for chat %s: %s", valid, JSON.stringify(fitted.messages));
@@ -291,7 +391,14 @@ function createRepository(runtime) {
       mode: settings.mode,
       outcome: notes.length > 0 ? "notes" : "clean",
       // What the check read: earlier messages read, and how many the setting asked for and the chat had.
-      context: { earlier: earlierRead, available: scene.earlier.length, asked: settings.history },
+      context: {
+        earlier: earlierRead,
+        available: scene.earlier.length,
+        asked: settings.history,
+        cards: settings.cards ? { read: plan.cardsRead, available: cards.length } : null,
+        trackers: settings.trackers ? plan.trackersRead : null,
+        lore: settings.lorebook ? { read: plan.loreRead, available: lore.entries.length, found: lore.found } : null,
+      },
       notes,
       dropped,
     };
