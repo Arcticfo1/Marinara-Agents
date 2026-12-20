@@ -434,7 +434,7 @@ test("server: a check calls the model once, saves checked notes, and the panel s
   assert.deepEqual(latest.notes.map((note) => note.category), ["pov", "agency"]);
   assert.equal(latest.dropped.quote, 1);
   assert.equal(latest.sentMessageId, null);
-  assert.deepEqual(latest.context, { earlier: 1, available: 1, asked: 6, cards: { read: 0, available: 0 }, trackers: false, lore: { read: 0, available: 0, found: 0 } });
+  assert.deepEqual(latest.context, { earlier: 1, available: 1, asked: 6, cards: { read: 0, available: 0 }, trackers: false, lore: { read: 0, available: 0, found: 0 }, used: { lore: [], cards: [], trackers: "" } });
 
   // The author sends the draft as checked.
   fake.messages.push({ id: "u2", role: "user", content: draft, createdAt: new Date(Date.now() + 1000).toISOString() });
@@ -477,7 +477,7 @@ test("server: the check reads the earlier messages the setting asks for and reco
   const user = fake.calls[0].prompt[1].content;
   assert.match(user, /Ken \(the partner\):\nKen texted that he'd be late\.\n---\nAva \(the author\):\nAva waited by the window\./u);
   assert.doesNotMatch(user, /Ava lit the stove/u);
-  assert.deepEqual(checked.payload.checks[0].context, { earlier: 2, available: 2, asked: 2, cards: { read: 0, available: 0 }, trackers: false, lore: { read: 0, available: 0, found: 0 } });
+  assert.deepEqual(checked.payload.checks[0].context, { earlier: 2, available: 2, asked: 2, cards: { read: 0, available: 0 }, trackers: false, lore: { read: 0, available: 0, found: 0 }, used: { lore: [], cards: [], trackers: "" } });
   assert.deepEqual(checked.payload.limits.history, [0, 40]);
 });
 
@@ -515,6 +515,11 @@ test("server: cards, the Modern trackers, the scene and matching lore reach the 
   assert.deepEqual(checked.payload.checks[0].context, {
     earlier: 1, available: 1, asked: 6,
     cards: { read: 2, available: 2 }, trackers: true, lore: { read: 1, available: 1, found: 1 },
+    used: {
+      lore: [{ name: "Harbor", book: "World" }],
+      cards: ["Ava", "Ken"],
+      trackers: "Scene: Time: Night; Location: Ava's kitchen; Weather: Rain\nAva: Outfit: Apron\nKen: Outfit: Wet grey coat",
+    },
   });
 
   // Turned off, none of it is read.
@@ -522,5 +527,5 @@ test("server: cards, the Modern trackers, the scene and matching lore reach the 
   await fake.call("PATCH", "/chats/:chatId/settings", { chatId: "c1" }, { settings: { cards: false, trackers: false, lorebook: false } });
   const bare = await fake.call("POST", "/chats/:chatId/check", { chatId: "c1" }, { draft });
   assert.doesNotMatch(fake.calls[0].prompt[1].content, /character cards|trackers, as of|lorebook entries/u);
-  assert.deepEqual(bare.payload.checks[0].context, { earlier: 1, available: 1, asked: 6, cards: null, trackers: null, lore: null });
+  assert.deepEqual(bare.payload.checks[0].context, { earlier: 1, available: 1, asked: 6, cards: null, trackers: null, lore: null, used: { lore: [], cards: [], trackers: "" } });
 });

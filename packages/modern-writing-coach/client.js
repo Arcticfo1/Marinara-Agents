@@ -232,6 +232,10 @@
       text-underline-offset: 3px; }
     .quote:hover { text-decoration-color: var(--primary, #a78bfa); }
     .reason { margin: 0; line-height: 1.45; }
+    .used { display: grid; gap: 0.25rem; margin-top: 0.15rem; }
+    .used-list { margin: 0; padding-left: 1.1rem; line-height: 1.45; }
+    .used-text { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+    .tracker-text { white-space: pre-wrap; }
     .why { margin: 0.15rem 0 0; line-height: 1.45; color: var(--muted-foreground, #a1a1aa); }
     .options { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
     .option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem; align-items: start; padding: 0.25rem 0.375rem;
@@ -687,7 +691,29 @@
       }
       const read = contextText(check.context);
       if (read) wrap.append(h("p", { class: "inline-note" }, read));
+      const used = this.renderUsed(check);
+      if (used) wrap.append(used);
       return wrap;
+    }
+
+    /** "What it read": the cards and lorebook entries by name, and the tracker text as the model saw it (2.3.0 on). */
+    renderUsed(check) {
+      const used = check.context?.used;
+      if (!used || typeof used !== "object") return null;
+      const lore = Array.isArray(used.lore) ? used.lore : [];
+      const cards = Array.isArray(used.cards) ? used.cards.filter((name) => typeof name === "string" && name) : [];
+      const trackers = typeof used.trackers === "string" ? used.trackers.trim() : "";
+      if (lore.length === 0 && cards.length === 0 && !trackers) return null;
+      const body = h("div", { class: "used" });
+      if (lore.length > 0) {
+        body.append(
+          h("p", { class: "label" }, "Lorebook entries"),
+          h("ul", { class: "used-list" }, lore.map((entry) => h("li", {}, entry.name, entry.book ? h("span", { class: "muted" }, ` · ${entry.book}`) : null))),
+        );
+      }
+      if (cards.length > 0) body.append(h("p", { class: "label" }, "Character cards"), h("p", { class: "used-text" }, cards.join(", ")));
+      if (trackers) body.append(h("p", { class: "label" }, "Trackers"), h("p", { class: "used-text tracker-text" }, trackers));
+      return this.detailsOpen(`used:${check.id}`, h("details", { class: "why-toggle" }, h("summary", {}, "What it read"), body));
     }
 
     renderNote(check, note, index) {

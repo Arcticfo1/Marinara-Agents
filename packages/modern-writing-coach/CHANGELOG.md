@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0 — 2026-12-20
+
+- Each check has a **What it read** toggle: the lorebook entries it used, with their lorebook, the character cards by name, and the tracker text exactly as the model got it. Checks from earlier versions don't have it.
+- Fixed a repeated sentence in the prompt's context rule.
+
 ## 2.2.0 — 2026-12-20
 
 - **Also read** settings, each on by default:

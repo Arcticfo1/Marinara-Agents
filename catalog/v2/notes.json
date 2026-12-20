@@ -872,6 +872,12 @@
     "modern-writing-coach": {
       "versions": [
         {
+          "version": "2.3.0",
+          "date": "2026-12-20",
+          "notes": "- Each check has a **What it read** toggle: the lorebook entries it used, with their lorebook, the character cards by name, and the tracker text exactly as the model got it. Checks from earlier versions don't have it.\n- Fixed a repeated sentence in the prompt's context rule.",
+          "highlight": true
+        },
+        {
           "version": "2.2.0",
           "date": "2026-12-20",
           "notes": "- **Also read** settings, each on by default:\n  - **Character cards:** your persona's and the characters' descriptions.\n  - **Trackers:** the scene (time, place, weather) and the Modern Character and Persona Tracker rows, such as outfits. Private thoughts are left out.\n  - **Lorebook entries:** only entries whose keys match the draft or the messages the coach reads, by the chat's keyword and regex rules. **Lorebook entries, at most** caps them, 8 by default.\n- When the model's context is full, the oldest earlier messages go first, then lorebook entries, cards and trackers.\n- Continuity notes now cover the cards, trackers and lorebook entries.\n- Each check lists everything it read.",

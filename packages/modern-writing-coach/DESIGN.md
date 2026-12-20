@@ -80,6 +80,8 @@ The prompt lives in `core.mjs` (`buildMessages`, `CATEGORIES`), and the tests ch
 
 ## Context sources (2.2.0)
 
+Each check saves `context.used` (2.3.0): the lorebook entries by name and book, the cards by name, and the tracker text as it went into the prompt, after fitting. The card shows them under **What it read**, for tuning and testing.
+
 - **Cards:** `resources.listCharacters` and `listPersonas`. Characters: description, personality, scenario; persona: description, appearance. 4,000 characters each, cut from the end. Speakers of the last reply first.
 - **Trackers:** `persistence.getGameState` (date, time, location, weather, temperature; the Engine gives packages nothing more of its own tracker), plus the Modern Character Tracker and Modern Persona Tracker documents, read with `documents.getById` under their package ids and resolved like those packages do: the newest assistant message's active swipe that has a state, else `base`. People marked away and `thoughts` rows are left out.
 - **Lorebooks:** `resources.listLorebooks()`, filtered by the Engine's chat rules (`client/src/lib/chat-lorebooks.ts`): enabled, scope, not excluded by the chat, then pinned, global, the chat's, a chat character's or the persona's. Entries: enabled, not turned off in the chat's `entryStateOverrides`, character filter. Keys follow `shared/src/utils/lorebook-keyword-matching.ts`: substring, whole word, regex (run under a 50 ms `vm` timeout like the Engine's), case, secondary-key logic. Timing, probability, activation conditions, decision mode, recursion and extra matching sources are left out. Matches sort by `order`, then constant entries, capped by the setting; 1,500 characters each.
@@ -91,7 +93,7 @@ The prompt lives in `core.mjs` (`buildMessages`, `CATEGORIES`), and the tests ch
 - `core.mjs`: prompt builder and checks, pure and tested in `tests/modern-writing-coach.test.mjs`.
 - `server.mjs`: routes `GET /chats/:chatId` (record and settings), `PATCH /chats/:chatId/settings`, `POST /chats/:chatId/check`, `DELETE /chats/:chatId/checks/:checkId`, `DELETE /chats/:chatId/checks`.
 - `client.js`: the toolbar view and the tracker view, in Marinara's theme variables (see memory `host-app-styling`), with the `keepScroll` fix from the trackers.
-- The package id stays `modern-writing-coach`, version 2.2.0. The README says to delete the imported 1.0.0 agent first, because it has the same agent id.
+- The package id stays `modern-writing-coach`, version 2.3.0. The README says to delete the imported 1.0.0 agent first, because it has the same agent id.
 
 ## Not checked yet
 

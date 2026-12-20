@@ -48,7 +48,7 @@ The model's answer is checked in code before you see it, so small local models c
 - An option is left out when most of its words aren't yours, or when it runs much longer than the words it replaces. That keeps the coach from writing new actions for anyone.
 - Repeated notes are merged.
 
-Under each check, **Left out** counts what was dropped and why.
+Under each check, **Left out** counts what was dropped and why, a line says what the check read, and **What it read** opens the list: the lorebook entries it used, the character cards by name and the tracker text exactly as the model got it.
 
 ## Settings
 

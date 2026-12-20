@@ -7,6 +7,7 @@ import {
   SCHEMA_VERSION,
   addCheck,
   fitPrompt,
+  trackerText,
   matchLore,
   categoryLabels,
   checkItems,
@@ -121,6 +122,16 @@ export const rowPairs = (rows) =>
   (Array.isArray(rows) ? rows : [])
     .filter((row) => row && typeof row === "object" && row.id !== "thoughts" && typeof row.value === "string" && row.value.trim())
     .map((row) => [typeof row.label === "string" && row.label.trim() ? row.label.trim() : "Note", row.value.trim()]);
+
+/** The names of the cards and lorebook entries a check read, and its tracker text, kept with the check. */
+export function usedSources(used, personaName) {
+  const name = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+  const lore = (Array.isArray(used?.lore) ? used.lore : [])
+    .map((entry) => ({ name: name(entry?.name, 120) || "Untitled entry", book: name(entry?.book, 120) }));
+  const cards = (Array.isArray(used?.cards) ? used.cards : []).map((card) => name(card?.name, 120)).filter(Boolean);
+  const trackers = trackerText(used?.trackers ?? null, personaName ?? "");
+  return { lore, cards, trackers };
+}
 
 const contentOf = (message) =>
   typeof message?.content === "string" ? message.content.trim() : "";
@@ -398,6 +409,8 @@ function createRepository(runtime) {
         cards: settings.cards ? { read: plan.cardsRead, available: cards.length } : null,
         trackers: settings.trackers ? plan.trackersRead : null,
         lore: settings.lorebook ? { read: plan.loreRead, available: lore.entries.length, found: lore.found } : null,
+        // The sources by name, and the tracker text as the model saw it, so the author can see what the check used.
+        used: usedSources(plan.used, personaName),
       },
       notes,
       dropped,
