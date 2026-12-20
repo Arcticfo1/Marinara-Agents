@@ -3378,6 +3378,78 @@
     },
     {
       "manifest": {
+        "schemaVersion": 2,
+        "capabilityApi": {
+          "major": 1,
+          "minor": 14
+        },
+        "builtAgainst": {
+          "engineVersion": "2.5.3",
+          "engineCommit": "743be3a04298f1286cf2120dda72fd12ec5badc5"
+        },
+        "id": "modern-writing-coach",
+        "name": "Modern Writing Coach",
+        "version": "2.0.0",
+        "description": "Checks your draft before you send it and points out scene-craft problems: writing another character's words or feelings, POV slips, tense drift, continuity, an unanswered question, telling instead of showing, pacing, and a reply with nothing to answer. Notes only, never rewrites. Add the Agent in Chat Settings → Agents for Roleplay mode, then use Check draft in its chat window.",
+        "engine": {
+          "min": "2.5.0",
+          "maxExclusive": "3.0.0"
+        },
+        "kind": [
+          "agent"
+        ],
+        "entrypoints": {
+          "agents": "agents.json",
+          "server": "server.mjs",
+          "client": "client.js"
+        },
+        "contributions": {
+          "slots": [
+            "conversation-toolbar",
+            "roleplay-tracker",
+            "tracker-panel"
+          ]
+        },
+        "files": [
+          {
+            "path": "agents.json",
+            "sha256": "a3bdcf9be0f2381b6e3aeabc486d888498d08c3bf0a16b1d1ba466a610a4215c",
+            "bytes": 586
+          },
+          {
+            "path": "server.mjs",
+            "sha256": "e3d81742440928c9db199bfc7dbb22806cd5aa67ea14ce33fa906c7d8e7e3ca7",
+            "bytes": 14058
+          },
+          {
+            "path": "core.mjs",
+            "sha256": "36728e6db37319c45fd759f26bb10e1bbab91fa720753aa014a0bef1d8f0235e",
+            "bytes": 23591
+          },
+          {
+            "path": "client.js",
+            "sha256": "31558e7e2c1cf409a794ca79a6e7f20ae5935a93b4be7c815fd6839297e11943",
+            "bytes": 48656
+          }
+        ],
+        "permissions": [
+          "chat-read",
+          "routes",
+          "storage",
+          "ui"
+        ],
+        "restartRequired": true
+      },
+      "category": "writer",
+      "artifact": {
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-writing-coach-2.0.0.zip",
+        "sha256": "77475d048af03c39ea4544926a5bf2ee2a3cb19a574a74d5d20ff63abc201975",
+        "bytes": 89118
+      },
+      "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-writing-coach/README.md"
+    },
+    {
+      "manifest": {
         "schemaVersion": 1,
         "id": "spotify",
         "name": "Music DJ",

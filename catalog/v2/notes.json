@@ -869,6 +869,16 @@
         }
       ]
     },
+    "modern-writing-coach": {
+      "versions": [
+        {
+          "version": "2.0.0",
+          "date": "2026-12-20",
+          "notes": "- Rebuilt as a package. The coach now checks your draft before you send it, when you select **Check draft**, instead of running after every message.\n- Scene craft only: agency, POV, tense, continuity, response, showing, pacing and openings. Spelling and grammar are left to Huginn.\n- Every problem at once, as notes with optional rewordings of your own words. The coach never edits the draft.\n- Other characters' physical beats are allowed: moving them or placing them where the scene needs them is not an agency note.\n- Notes whose quote isn't in the draft, narration notes about speech, and options that add new content are left out in code.\n- A tracker-window section with every note, earlier checks, recurring categories and per-chat settings.",
+          "highlight": false
+        }
+      ]
+    },
     "noodle": {
       "versions": [
         {

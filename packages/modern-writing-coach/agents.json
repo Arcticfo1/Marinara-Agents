@@ -1,0 +1,19 @@
+[
+  {
+    "id": "modern-writing-coach",
+    "name": "Modern Writing Coach",
+    "description": "Checks your draft before you send it and gives scene-craft notes: agency, POV, tense, continuity, response, showing, pacing and openings. It runs only when you select Check draft.",
+    "author": "Arcticfo1",
+    "phase": "pre_generation",
+    "enabledByDefault": false,
+    "category": "writer",
+    "runtimeDisabled": true,
+    "modeAllowlist": [
+      "roleplay"
+    ],
+    "defaultTools": [],
+    "defaultSettings": {},
+    "defaultPromptTemplate": "",
+    "execution": "feature"
+  }
+]

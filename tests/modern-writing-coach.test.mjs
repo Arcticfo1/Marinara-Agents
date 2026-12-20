@@ -1,0 +1,329 @@
+// Run with: node --test tests/modern-writing-coach.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  LIMITS,
+  buildMessages,
+  checkItems,
+  dialogueRanges,
+  findQuote,
+  normalizeSettings,
+  ownsItsWords,
+  contentWords,
+  parseAnswer,
+  recurring,
+  sentMessages,
+} from "../packages/modern-writing-coach/core.mjs";
+import { activate, sceneOf } from "../packages/modern-writing-coach/server.mjs";
+
+const DRAFT =
+  "Ava set her coffee down on the counter and looked at Ken. ‘You’re late again,’ she said, and she felt so angry. " +
+  "Ken decided she was right and apologised. She walked him to the door, wondering whether he’d bother tomorrow.";
+const standard = normalizeSettings({});
+const light = normalizeSettings({ mode: "light" });
+
+// ── The prompt ──
+
+test("the prompt carries the rules, the agency lock with physical beats, and no fixes", () => {
+  const [system, user] = buildMessages(DRAFT, { personaName: "Ava", characterNames: ["Ken"], partnerReply: "Ken shrugged.", earlierPassages: ["Ava waited."] }, standard);
+  assert.match(system.content, /^You are a writing coach for one author, who is roleplaying as Ava/u);
+  assert.match(system.content, /Do not comment on spelling, grammar or punctuation/u);
+  assert.match(system.content, /Report every problem you are confident about, all at once/u);
+  assert.match(system.content, /If the draft reads clearly and answers the scene, return an empty list\. Do not invent problems/u);
+  assert.match(system.content, /Agency lock\. Ava is the only character the author controls/u);
+  assert.match(system.content, /Physical beats are allowed/u);
+  assert.match(system.content, /"led him to the window" gets no note/u);
+  assert.match(system.content, /Other characters in the scene, written by the partner: Ken\./u);
+  // Never a fix: no kind, no replacement, no limit on how many.
+  assert.doesNotMatch(system.content, /"kind"|"replacement"|at most two|at most 5|"fix"/u);
+  for (const id of ["agency", "pov", "tense", "continuity", "response", "showing", "pacing", "opening"]) {
+    assert.match(system.content, new RegExp(`^- ${id}: `, "mu"));
+  }
+  assert.match(user.content, /^\[partner's last reply \| context only\]\nKen shrugged\.\n/u);
+  assert.match(user.content, /\[the author's earlier passages \| context only\]\nAva waited\./u);
+  assert.ok(user.content.endsWith(`[draft | check this]\n${DRAFT}`));
+});
+
+test("light mode, tense, person, style and focus change the prompt", () => {
+  const settings = normalizeSettings({ mode: "light", tense: "present", person: "first", style: "Short paragraphs on purpose.", focus: ["agency", "showing", "pov"] });
+  const [system] = buildMessages(DRAFT, { personaName: "Ava" }, settings);
+  assert.doesNotMatch(system.content, /^- (response|showing|pacing|opening):/mu);
+  assert.match(system.content, /the narration is not in the present tense/u);
+  assert.match(system.content, /first person \("I"\)/u);
+  assert.match(system.content, /The author's style\. Respect it; it is not an error:\nShort paragraphs on purpose\./u);
+  // Showing is off in Light, so it is not asked for first.
+  assert.match(system.content, /check them first: agency, pov\./u);
+  const [opening] = buildMessages(DRAFT, {}, standard);
+  assert.match(opening.content, /roleplaying as the author's character/u);
+});
+
+test("an opening draft says there is no reply yet, and long context is cut from the start", () => {
+  const long = `${"Old line. ".repeat(900)}The last sentence matters.`;
+  const [, user] = buildMessages(DRAFT, { partnerReply: long }, standard);
+  assert.match(user.content, /The last sentence matters\./u);
+  assert.ok(user.content.length < long.length);
+  const [, opening] = buildMessages(DRAFT, {}, standard);
+  assert.match(opening.content, /\(none: the draft opens the scene\)/u);
+});
+
+// ── Quotes and dialogue ──
+
+test("quotes match through curly quotes, spacing and a changed first letter, and nothing looser", () => {
+  assert.deepEqual(findQuote(DRAFT, "You're late again"), { start: DRAFT.indexOf("You’re"), end: DRAFT.indexOf("You’re") + 17, text: "You’re late again" });
+  assert.equal(findQuote(DRAFT, "ken  decided she was right")?.text, "Ken decided she was right");
+  assert.equal(findQuote(DRAFT, "Ken decided she was wrong"), null);
+  assert.equal(findQuote(DRAFT, "  "), null);
+});
+
+test("dialogue ranges cover speech in every quote style and skip apostrophes", () => {
+  const text = `He said “stop”, then ‘don’t go’ and "fine" while it wasn't over.`;
+  const spoken = dialogueRanges(text).map(([start, end]) => text.slice(start, end));
+  assert.deepEqual(spoken, ["“stop”", "‘don’t go’", '"fine"']);
+  const open = "‘This runs on\n\nNext paragraph.";
+  assert.deepEqual(dialogueRanges(open).map(([s, e]) => open.slice(s, e)), ["‘This runs on"]);
+});
+
+test("an option must rework the author's words and stay short", () => {
+  const draftWords = contentWords(DRAFT);
+  const nameWords = contentWords("Ava Ken");
+  const quote = "Ken decided she was right and apologised";
+  assert.equal(ownsItsWords("Ava waited to see whether Ken decided she was right.", { draftWords, nameWords, quote }), true);
+  assert.equal(ownsItsWords("Ken grabbed his jacket, kissed her cheek and promised breakfast tomorrow morning.", { draftWords, nameWords, quote }), false);
+  assert.equal(ownsItsWords(`${quote} ${"and she was right ".repeat(6)}`, { draftWords, nameWords, quote }), false);
+});
+
+// ── Checking the model's answer ──
+
+test("checks keep good notes in draft order and drop what doesn't hold up", () => {
+  const items = [
+    { quote: "Ken decided she was right", category: "Agency", reason: "Decides Ken's conclusion.", why: "Partner's call.", options: ["Ava waited to see whether Ken decided she was right."] },
+    { quote: "she felt so angry", category: "showing", reason: "Named emotion.", why: "", options: ["she set the coffee down harder than she meant to", "Ken grabbed a vase and threw it across the room"] },
+    { quote: "You're late again", category: "tense", reason: "Present tense.", options: [] },
+    { quote: "She walked him to the door", category: "agency", reason: "Moves Ken.", options: [] },
+    { quote: "He was furious inside", category: "pov", reason: "Not in the draft.", options: [] },
+    { quote: "Ken decided she was right", category: "agency", reason: "Again.", options: [] },
+    { quote: "looked at Ken", category: "grammar", reason: "Not a coach category.", options: [] },
+    { quote: "looked at Ken", category: "pacing", reason: "", options: [] },
+    "nonsense",
+  ];
+  const { notes, dropped } = checkItems(items, DRAFT, { settings: standard, names: ["Ava", "Ken"] });
+  assert.deepEqual(
+    notes.map((note) => [note.category, note.quote]),
+    [
+      ["showing", "she felt so angry"],
+      ["agency", "Ken decided she was right"],
+      // The model said a physical beat is an agency problem; the code can't judge that, so it stays a note.
+      ["agency", "She walked him to the door"],
+    ],
+  );
+  assert.deepEqual(notes[0].options, ["she set the coffee down harder than she meant to"]);
+  assert.equal(notes[1].why, "Partner's call.");
+  assert.deepEqual(dropped, { category: 1, quote: 1, dialogue: 1, duplicate: 1, empty: 2, options: 1 });
+});
+
+test("light mode drops the categories it doesn't check", () => {
+  const { notes, dropped } = checkItems([{ quote: "she felt so angry", category: "showing", reason: "Named emotion." }], DRAFT, { settings: light });
+  assert.equal(notes.length, 0);
+  assert.equal(dropped.category, 1);
+});
+
+test("there is no limit below the runaway guard", () => {
+  const words = DRAFT.match(/\p{L}{4,}/gu);
+  const items = words.map((word) => ({ quote: word, category: "continuity", reason: `About ${word}.` }));
+  const { notes } = checkItems(items, DRAFT, { settings: standard });
+  assert.ok(notes.length > 5);
+  assert.ok(notes.length <= LIMITS.notesPerCheck);
+});
+
+test("answers parse from an object, a bare list or a fence, and junk is an error", () => {
+  assert.deepEqual(parseAnswer('{"items":[]}'), []);
+  assert.deepEqual(parseAnswer('```json\n[{"quote":"x"}]\n```'), [{ quote: "x" }]);
+  assert.deepEqual(parseAnswer(""), []);
+  assert.throws(() => parseAnswer("not json"), /not valid JSON/u);
+  assert.throws(() => parseAnswer('{"verdict":"fine"}'), /no list of notes/u);
+});
+
+// ── What the panel shows ──
+
+test("recurring counts categories across the last ten checks", () => {
+  const check = (...categories) => ({ outcome: "notes", notes: categories.map((category) => ({ category })) });
+  const checks = [check("agency", "agency"), check("agency", "showing"), check("showing"), check("agency"), check()];
+  assert.deepEqual(recurring(checks), [{ category: "agency", count: 3, of: 5 }]);
+  assert.deepEqual(recurring(checks.slice(0, 2)), []);
+});
+
+test("a check is marked sent only when the message matches the checked draft", () => {
+  const checks = [
+    { id: "k1", draft: "She waited.  ‘Fine,’ she said.", createdAt: "2026-12-20T10:00:00Z" },
+    { id: "k2", draft: "Edited later.", createdAt: "2026-12-20T10:05:00Z" },
+  ];
+  const messages = [
+    { id: "m0", role: "user", content: "She waited. 'Fine,' she said.", createdAt: "2026-12-20T09:00:00Z" },
+    { id: "m1", role: "user", content: "She waited. 'Fine,' she said.", createdAt: "2026-12-20T10:01:00Z" },
+    { id: "m2", role: "user", content: "Edited later, and more.", createdAt: "2026-12-20T10:06:00Z" },
+  ];
+  assert.deepEqual([...sentMessages(checks, messages)], [["k1", "m1"]]);
+});
+
+test("settings ignore bad values and keep the focus to three known categories", () => {
+  const settings = normalizeSettings({ mode: "loud", tense: "past", minWords: 9999, focus: ["agency", "nope", "pov", "tense", "pacing"], connectionId: "  " });
+  assert.equal(settings.mode, "standard");
+  assert.equal(settings.tense, "past");
+  assert.equal(settings.minWords, 400);
+  assert.deepEqual(settings.focus, ["agency", "pov", "tense"]);
+  assert.equal(settings.connectionId, null);
+});
+
+// ── The server ──
+
+test("the scene is every reply since the author's last message, named in a group", () => {
+  const names = new Map([["ken", "Ken"], ["mia", "Mia"]]);
+  const messages = [
+    { role: "user", content: "First." },
+    { role: "assistant", characterId: "ken", content: "Old reply." },
+    { role: "user", content: "Second." },
+    { role: "assistant", characterId: "ken", content: "Ken speaks." },
+    { role: "assistant", characterId: "mia", content: "Mia answers." },
+  ];
+  assert.deepEqual(sceneOf(messages, names), { partnerReply: "Ken: Ken speaks.\n\nMia: Mia answers.", earlierPassages: ["First.", "Second."] });
+  // The author already sent and no reply has come: the replies their last message answered.
+  assert.equal(sceneOf(messages.slice(0, 3), names).partnerReply, "Old reply.");
+});
+
+function fakeRuntime(answer) {
+  const documents = new Map();
+  const chat = { id: "c1", personaId: "ava", characterIds: ["ken"], connectionId: "chat-conn" };
+  const messages = [
+    { id: "u1", role: "user", content: "Ava waited by the window.", createdAt: "2026-12-20T09:00:00Z" },
+    { id: "a1", role: "assistant", characterId: "ken", content: "Ken came in late. “Did you eat?”", createdAt: "2026-12-20T09:01:00Z" },
+  ];
+  const routes = {};
+  const calls = [];
+  const store = {
+    async getById(packageId, id) {
+      const document = documents.get(`${packageId}/${id}`);
+      return document ? structuredClone(document) : null;
+    },
+    async create(input) {
+      const key = `${input.packageId}/${input.id}`;
+      if (documents.has(key)) throw new Error("exists");
+      documents.set(key, { ...structuredClone(input), revision: 1 });
+      return documents.get(key);
+    },
+    async update(input) {
+      const key = `${input.packageId}/${input.id}`;
+      const current = documents.get(key);
+      if (!current || current.revision !== input.expectedRevision) return null;
+      documents.set(key, { ...current, ...structuredClone(input), revision: current.revision + 1 });
+      return documents.get(key);
+    },
+  };
+  const register = (method) => (path, handler) => (routes[`${method} ${path}`] = handler);
+  const context = {
+    package: { id: "modern-writing-coach" },
+    api: {
+      registerPrivilegedRoutes: async (fn) => {
+        await fn({ get: register("GET"), post: register("POST"), patch: register("PATCH"), delete: register("DELETE") });
+        return async () => {};
+      },
+      runtime: {
+        json: { parseJsonish: (text) => JSON.parse(text) },
+        logger: { error: () => {}, warn: () => {} },
+        persistence: {
+          documents: store,
+          getChat: async (id) => (id === chat.id ? chat : null),
+          listMessages: async () => messages,
+          withChatLock: async (id, fn) => fn(),
+        },
+        resources: {
+          listPersonas: async () => [{ id: "ava", data: { name: "Ava" } }],
+          listCharacters: async () => [{ id: "ken", data: JSON.stringify({ name: "Ken" }) }],
+        },
+        languageModels: {
+          resolveForRequest: async (request) => ({
+            fitContext: (prompt) => ({ messages: prompt }),
+            chatComplete: async (prompt, options) => {
+              calls.push({ request, prompt, options });
+              return { content: answer };
+            },
+          }),
+        },
+      },
+    },
+  };
+  const call = async (method, path, params, body) => {
+    let status = 200;
+    let payload = null;
+    const reply = {
+      status(code) {
+        status = code;
+        return reply;
+      },
+      send(value) {
+        payload = value;
+        return reply;
+      },
+    };
+    await routes[`${method} ${path}`]({ params, body }, reply);
+    return { status, payload };
+  };
+  return { context, chat, messages, calls, call };
+}
+
+test("server: a check calls the model once, saves checked notes, and the panel shows them", async () => {
+  const draft = "Ava turned from the window and smiled at Ken. He was relieved she wasn't angry, and he decided to stay for dinner. She took his coat and hung it by the door, then asked whether he wanted soup or bread, because the kitchen was still warm.";
+  const fake = fakeRuntime(
+    JSON.stringify({
+      items: [
+        { quote: "He was relieved she wasn't angry", category: "pov", reason: "Ava can't know his relief.", why: "Stay in her view.", options: ["He looked relieved"] },
+        { quote: "he decided to stay for dinner", category: "agency", reason: "Decides for Ken.", options: [] },
+        { quote: "She ate a sandwich", category: "continuity", reason: "Not in the draft.", options: [] },
+      ],
+    }),
+  );
+  await activate(fake.context);
+
+  const settings = await fake.call("PATCH", "/chats/:chatId/settings", { chatId: "c1" }, { settings: { connectionId: "coach-conn", minWords: 20 } });
+  assert.equal(settings.status, 200);
+  assert.equal(settings.payload.settings.connectionId, "coach-conn");
+
+  const checked = await fake.call("POST", "/chats/:chatId/check", { chatId: "c1" }, { draft });
+  assert.equal(checked.status, 200);
+  assert.equal(fake.calls.length, 1);
+  assert.deepEqual(fake.calls[0].request, { connectionId: "coach-conn", chatConnectionId: "chat-conn" });
+  assert.deepEqual(fake.calls[0].options.responseFormat, { type: "json_object" });
+  assert.match(fake.calls[0].prompt[0].content, /roleplaying as Ava/u);
+  assert.match(fake.calls[0].prompt[1].content, /Ken came in late\. “Did you eat\?”/u);
+  assert.equal(checked.payload.persona, "Ava");
+  const [latest] = checked.payload.checks;
+  assert.equal(latest.id, checked.payload.checkId);
+  assert.deepEqual(latest.notes.map((note) => note.category), ["pov", "agency"]);
+  assert.equal(latest.dropped.quote, 1);
+  assert.equal(latest.sentMessageId, null);
+
+  // The author sends the draft as checked.
+  fake.messages.push({ id: "u2", role: "user", content: draft, createdAt: new Date(Date.now() + 1000).toISOString() });
+  const panel = await fake.call("GET", "/chats/:chatId", { chatId: "c1" });
+  assert.equal(panel.payload.checks[0].sentMessageId, "u2");
+
+  const removed = await fake.call("DELETE", "/chats/:chatId/checks/:checkId", { chatId: "c1", checkId: latest.id });
+  assert.equal(removed.payload.checks.length, 0);
+});
+
+test("server: short and empty drafts never reach the model, and a bad answer is a clear error", async () => {
+  const fake = fakeRuntime("this is not json");
+  await activate(fake.context);
+  const short = await fake.call("POST", "/chats/:chatId/check", { chatId: "c1" }, { draft: "Too short." });
+  assert.equal(short.status, 400);
+  assert.match(short.payload.error, /has 2 words\. The coach checks drafts of 40 words or more/u);
+  const empty = await fake.call("POST", "/chats/:chatId/check", { chatId: "c1" }, { draft: "   " });
+  assert.equal(empty.payload.code, "empty_draft");
+  assert.equal(fake.calls.length, 0);
+
+  const long = "word ".repeat(60);
+  const bad = await fake.call("POST", "/chats/:chatId/check", { chatId: "c1" }, { draft: long });
+  assert.equal(bad.status, 502);
+  assert.match(bad.payload.error, /not valid JSON/u);
+  const missing = await fake.call("GET", "/chats/:chatId", { chatId: "nope" });
+  assert.equal(missing.status, 404);
+});

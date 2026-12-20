@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schemas/package-localization.schema.json",
+  "_meta": {
+    "locale": "en",
+    "direction": "ltr"
+  },
+  "package": {
+    "name": "Modern Writing Coach",
+    "description": "Checks your draft before you send it and points out scene-craft problems: writing another character's words or feelings, POV slips, tense drift, continuity, an unanswered question, telling instead of showing, pacing, and a reply with nothing to answer. Notes only, never rewrites. Add the Agent in Chat Settings → Agents for Roleplay mode, then use Check draft in its chat window."
+  },
+  "agents": {
+    "modern-writing-coach": {
+      "name": "Modern Writing Coach",
+      "description": "Checks your draft before you send it and gives scene-craft notes: agency, POV, tense, continuity, response, showing, pacing and openings. It runs only when you select Check draft."
+    }
+  }
+}

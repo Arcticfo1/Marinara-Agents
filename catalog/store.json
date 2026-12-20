@@ -227,6 +227,13 @@
       "bannerPath": "../store/banners/modern-persona-tracker.webp",
       "bannerSmallPath": "../store/banners/modern-persona-tracker-1200.webp"
     },
+    "modern-writing-coach": {
+      "section": "writing",
+      "tagline": "Scene-craft notes on your draft before you send it.",
+      "iconPath": "../store/icons/modern-writing-coach.webp",
+      "bannerPath": "../store/banners/modern-writing-coach.webp",
+      "bannerSmallPath": "../store/banners/modern-writing-coach-1200.webp"
+    },
     "noodle": {
       "section": "apps",
       "tagline": "A pretend social network for your characters.",
