@@ -668,9 +668,31 @@
       return section;
     }
 
+    /** A toggle chip for one person, adding them to or taking them out of `draft[field]`. */
+    personChip(person, draft, field) {
+      const on = () => (draft[field].includes(person.key) ? "true" : "false");
+      const chip = h("button", { type: "button", class: "chip", "aria-pressed": on() });
+      if (person.avatar?.url) {
+        const frame = h("span", { style: "position:relative;display:inline-flex;width:1rem;height:1rem;overflow:hidden;border-radius:9999px" });
+        const img = h("img", { src: person.avatar.url, alt: "" });
+        Object.assign(img.style, avatarCropStyle(person.avatar.crop));
+        img.addEventListener("error", () => frame.remove());
+        frame.append(img);
+        chip.append(frame);
+      }
+      chip.append(person.name);
+      chip.addEventListener("click", () => {
+        draft[field] = draft[field].includes(person.key) ? draft[field].filter((key) => key !== person.key) : [...draft[field], person.key];
+        chip.setAttribute("aria-pressed", on());
+      });
+      return chip;
+    }
+
     whoLine(entry) {
       const names = (entry.who ?? []).map((key) => this.nameOf(key));
-      return names.length ? h("div", { class: "who" }, names.join(", ")) : null;
+      const knows = entry.public ? "Everyone knows" : entry.knownBy?.length ? `Also knows: ${entry.knownBy.map((key) => this.nameOf(key)).join(", ")}` : "";
+      const text = [names.join(", "), knows].filter(Boolean).join(" · ");
+      return text ? h("div", { class: "who" }, text) : null;
     }
 
     renderEvent(entry) {
@@ -820,7 +842,7 @@
         draft = { date: clock.date ?? "", day: clock.date ? "" : clock.day ?? "", time: clock.time ?? "" };
         for (const field of PLACE_FIELDS) draft[field] = clock[field] ?? "";
       } else if (entry) {
-        draft = { ...entry, who: [...(entry.who ?? [])], days: [...(entry.days ?? [])] };
+        draft = { ...entry, who: [...(entry.who ?? [])], knownBy: [...(entry.knownBy ?? [])], days: [...(entry.days ?? [])] };
         if (entry.kind === "yearly") {
           const [month, day] = String(entry.monthDay ?? "").split("-");
           Object.assign(draft, { month: String(Number(month) || ""), dayOfMonth: String(Number(day) || "") });
@@ -945,48 +967,59 @@
       }
 
       const known = new Set(this.people().map((person) => person.key));
-      const people = h("div", { class: "chips", role: "group", "aria-label": "Who" });
-      for (const person of this.people()) {
-        const chip = h("button", { type: "button", class: "chip", "aria-pressed": draft.who.includes(person.key) ? "true" : "false" });
-        if (person.avatar?.url) {
-          const frame = h("span", { style: "position:relative;display:inline-flex;width:1rem;height:1rem;overflow:hidden;border-radius:9999px" });
-          const img = h("img", { src: person.avatar.url, alt: "" });
-          Object.assign(img.style, avatarCropStyle(person.avatar.crop));
-          img.addEventListener("error", () => frame.remove());
-          frame.append(img);
-          chip.append(frame);
-        }
-        chip.append(person.name);
-        chip.addEventListener("click", () => {
-          draft.who = draft.who.includes(person.key) ? draft.who.filter((key) => key !== person.key) : [...draft.who, person.key];
-          chip.setAttribute("aria-pressed", draft.who.includes(person.key) ? "true" : "false");
-        });
-        people.append(chip);
-      }
+      const chipsFor = (field, label) => {
+        draft[field] = Array.isArray(draft[field]) ? draft[field] : [];
+        const group = h("div", { class: "chips", role: "group", "aria-label": label });
+        for (const person of this.people()) group.append(this.personChip(person, draft, field));
+        return group;
+      };
+      const people = chipsFor("who", "Who");
       const others = h("input", {
         type: "text",
         value: draft.who.filter((key) => !known.has(key)).join(", "),
         placeholder: "Anyone else, separated by commas",
         "aria-label": "Other people",
       });
+      const isEvent = !isYearly && !isRoutine;
+      // Events only: who knows about it without taking part, or everyone.
+      const knowers = isEvent ? chipsFor("knownBy", "Also knows") : null;
+      const otherKnowers = h("input", {
+        type: "text",
+        value: (draft.knownBy ?? []).filter((key) => !known.has(key)).join(", "),
+        placeholder: "Anyone else, separated by commas",
+        "aria-label": "Others who know",
+      });
+      const everyone = h("input", { type: "checkbox", "aria-label": "Everyone knows" });
+      everyone.checked = draft.public === true;
+      everyone.addEventListener("change", () => {
+        draft.public = everyone.checked;
+        if (knowers) knowers.hidden = otherKnowers.hidden = everyone.checked;
+      });
+      if (knowers) knowers.hidden = otherKnowers.hidden = everyone.checked;
       const note = h("input", { type: "text", value: draft.note ?? "", maxlength: LIMITS.note, placeholder: "Optional", "aria-label": "Note" });
       note.addEventListener("input", () => {
         draft.note = note.value;
       });
       form.append(h("div", { class: "field" }, h("span", { class: "small muted" }, "Who"), people, others),
+        isEvent
+          ? h("div", { class: "field" }, h("span", { class: "small muted" }, "Also knows about it"), knowers, otherKnowers,
+            h("label", { class: "small", style: "display:flex;gap:0.375rem;align-items:center" }, everyone, "Everyone knows"))
+          : null,
         h("label", { class: "field" }, h("span", { class: "small muted" }, "Note"), note),
         this.formButtons());
-
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         const extra = others.value.split(",").map((name) => name.trim().slice(0, LIMITS.name)).filter(Boolean);
         const who = [...draft.who.filter((key) => known.has(key)), ...extra].filter((key, index, all) => all.indexOf(key) === index).slice(0, LIMITS.who);
+        const extraKnowers = otherKnowers.value.split(",").map((name) => name.trim().slice(0, LIMITS.name)).filter(Boolean);
+        const knownBy = [...(draft.knownBy ?? []).filter((key) => known.has(key)), ...extraKnowers]
+          .filter((key, index, all) => all.indexOf(key) === index && !who.includes(key)).slice(0, LIMITS.who);
         const pad = (value) => String(value).padStart(2, "0");
         const entry = isYearly
           ? { kind: "yearly", title: draft.title, monthDay: `${pad(draft.month)}-${pad(draft.dayOfMonth)}`, occasion: draft.occasion, who, note: draft.note }
           : isRoutine
             ? { kind: "routine", title: draft.title, time: draft.time, days: draft.days, who, note: draft.note }
-            : { kind: "event", title: draft.title, date: draft.date || null, day: draft.date ? null : draft.day || null, time: draft.time, who, note: draft.note, status: draft.status ?? "planned" };
+            : { kind: "event", title: draft.title, date: draft.date || null, day: draft.date ? null : draft.day || null, time: draft.time, who, knownBy, public: draft.public === true, note: draft.note, status: draft.status ?? "planned" };
         if (isRoutine && entry.days.length === 0) {
           this._error = "Pick at least one weekday.";
           this.renderStatus();

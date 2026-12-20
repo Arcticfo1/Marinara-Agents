@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 — 2026-12-19
+
+- An event can now name people who know about it without taking part, such as an assistant who keeps someone's schedule, or be marked as known to everyone. Set this under **Also knows about it** in the event form. The model sees it in Coming up, such as "Security Assurance (Silvère; also known to Lise)", so those people can mention the event. Before, only the people taking part knew about a plan.
+- The agent fills this in when the chat shows someone knows, and marks common knowledge such as a public holiday as known to everyone. For a calendar agent added before this version, reset its prompt to the default to get this.
+
 ## 0.4.6 — 2026-12-19
 
 - The agent now sees the chat's opening message in full for the first 20 messages of a chat. Marinara gives agents each earlier message cut to 2,000 characters, so appointments set up further down a long intro were never seen.

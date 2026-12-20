@@ -275,6 +275,9 @@ export function normalizeFields(raw) {
     fields.date = date;
     fields.day = date ? null : normalizeWeekday(raw.day);
     fields.status = STATUSES.has(raw.status) ? raw.status : "planned";
+    // Who else knows about it without taking part, such as an assistant who keeps the schedule; "public" is everyone.
+    fields.knownBy = normalizeWho(raw.knownBy).filter((person) => !fields.who.includes(person));
+    fields.public = raw.public === true;
   } else if (kind === "yearly") {
     const given = typeof raw.date === "string" && raw.date.trim() ? raw.date : raw.monthDay;
     fields.monthDay = normalizeMonthDay(given);
@@ -777,7 +780,7 @@ export function applyAgentChanges(data, chatId, messages, changes, { aliases = {
     if (!isRecord(raw) || Object.keys(document.entries).length >= LIMITS.entries) continue;
     let fields;
     try {
-      fields = normalizeFields({ ...(raw.kind === "event" ? placeEventDate(raw) : raw), who: mapWho(raw.who), importedFrom: undefined });
+      fields = normalizeFields({ ...(raw.kind === "event" ? placeEventDate(raw) : raw), who: mapWho(raw.who), knownBy: mapWho(raw.knownBy), importedFrom: undefined });
     } catch {
       summary.rejected += 1;
       continue;
@@ -808,6 +811,7 @@ export function applyAgentChanges(data, chatId, messages, changes, { aliases = {
     delete patch.id;
     delete patch.kind;
     if ("who" in patch) patch.who = mapWho(patch.who);
+    if ("knownBy" in patch) patch.knownBy = mapWho(patch.knownBy);
     if ("date" in patch && patch.date && !("day" in patch)) patch.day = null;
     let fields;
     try {
@@ -910,6 +914,8 @@ export function agentContext(resolved, { people = [], worldState = null, opening
     const base = { id: entry.id, kind: entry.kind, title: entry.title, who: displayWho(entry.who, {}, aliasOf), time: entry.time || undefined };
     if (entry.kind === "event") {
       Object.assign(base, { date: entry.date ? monthDayOf(entry.date) : undefined, day: entry.date ? weekdayOf(entry.date) : entry.day ?? undefined, status: entry.status });
+      if (entry.knownBy?.length) base.knownBy = displayWho(entry.knownBy, {}, aliasOf);
+      if (entry.public) base.public = true;
     } else if (entry.kind === "yearly") Object.assign(base, { date: entry.monthDay, occasion: entry.occasion });
     else base.days = entry.days;
     if (entry.locked) base.locked = true;
@@ -963,7 +969,8 @@ export function promptBlock(resolved, { names = {}, presentKeys = [], wrapFormat
       const offset = entry.date && today ? daysBetween(today, entry.date) : null;
       if (offset !== null && (offset < 0 || offset > 7)) continue;
       const day = entry.date ? dayLabel(entry.date, today) : entry.day ?? "Date not set";
-      const people = who(entry);
+      const knows = entry.public ? "known to everyone" : entry.knownBy?.length ? `also known to ${displayWho(entry.knownBy, names).join(", ")}` : "";
+      const people = [who(entry), knows].filter(Boolean).join("; ");
       upcoming.push({
         plan: true,
         // Without a story date, dated plans keep the calendar's own date order, ahead of undated ones.
@@ -983,7 +990,7 @@ export function promptBlock(resolved, { names = {}, presentKeys = [], wrapFormat
   if (shown.length > 0) {
     lines.push("Coming up:");
     for (const item of shown) lines.push(item.line);
-    if (shown.some((item) => item.plan)) lines.push("Only the people listed for a plan know about it, unless the story shows otherwise.");
+    if (shown.some((item) => item.plan)) lines.push("Only the people listed for a plan, and anyone it says also knows, know about it, unless the story shows otherwise.");
   }
   if (lines.length === 0) return null;
   if (wrapFormat === "markdown") return `## Calendar\n${lines.join("\n")}`;

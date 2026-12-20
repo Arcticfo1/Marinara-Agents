@@ -3097,7 +3097,7 @@
         },
         "id": "modern-calendar",
         "name": "Modern Calendar",
-        "version": "0.4.6",
+        "version": "0.5.0",
         "description": "One calendar for your persona and the characters: the story date, time, place and weather, plans, birthdays and weekly routines, shared by the chats of a story, all in one agent call. Takes the place of World State. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3120,8 +3120,8 @@
         "files": [
           {
             "path": "agents.json",
-            "sha256": "655a262f0c25118995b058408f4d50ab8ba69d736fda52d877f06cd5da233e45",
-            "bytes": 9976
+            "sha256": "c49b665046b3ba85ba7fb9d520c7cc0387c70f82f02c297266e10540d033f330",
+            "bytes": 10342
           },
           {
             "path": "server.mjs",
@@ -3130,13 +3130,13 @@
           },
           {
             "path": "core.mjs",
-            "sha256": "e15496442d28e373880250ca5d329ea5b78221374351783f6caff63f4b75bbca",
-            "bytes": 46905
+            "sha256": "35978da108aa6a2176221afd5d9b6363561d245a66c7263d9d59d80a8ce0ccb0",
+            "bytes": 47609
           },
           {
             "path": "client.js",
-            "sha256": "0aa2426035e6396b58d3399790a945189ce0fa6a6bbbdab3223bb2ec02d7c378",
-            "bytes": 61788
+            "sha256": "368aae2e0a63f0885f451e052ccd97d8c736432b5050ed9a02969c8bab95e52d",
+            "bytes": 63877
           }
         ],
         "permissions": [
@@ -3151,9 +3151,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.4.6.zip",
-        "sha256": "be345b731224a8188be3e9e1507f300f98073b80a12b5bfa3039829318dcf41c",
-        "bytes": 137919
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-calendar-0.5.0.zip",
+        "sha256": "6410c57605ff8eec5e716354e9b4edbd9717b33048f2c35370b0188e592089b8",
+        "bytes": 141079
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-calendar/README.md"
     },

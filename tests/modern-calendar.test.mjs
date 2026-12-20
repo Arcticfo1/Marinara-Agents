@@ -496,3 +496,25 @@ test("the agent gets the opening message in full early in a chat, and not once t
   const { context } = agentContext(resolveCalendar(emptyDocument(), "c1", messages), { opening });
   assert.equal(context.openingScene, opening);
 });
+
+test("an event can say who else knows about it, or that everyone does", () => {
+  const messages = [msg("a1", "assistant")];
+  let document = applyUserAction(emptyDocument(), "c1", messages, { type: "clock", date: "2025-03-07", time: "08:00" }).document;
+  const changes = {
+    elapsed: 1,
+    add: [
+      { title: "Security Assurance", who: ["p2"], knownBy: ["Lise", "p2"], date: "03-07", day: "Friday", time: "10:00" },
+      { title: "All-hands", who: ["p2"], public: true, date: "03-08", day: "Saturday", time: "09:00" },
+    ],
+  };
+  document = applyAgentChanges(document, "c1", messages, changes, { aliases, makeId }).document;
+  const resolved = resolveCalendar(document, "c1", messages);
+  const meeting = resolved.entries.find((entry) => entry.title === "Security Assurance");
+  assert.deepEqual(meeting.knownBy, ["Lise"]);
+  const block = promptBlock(resolved, { names: { "char:mara": "Mara" } });
+  assert.match(block, /Security Assurance \(Mara; also known to Lise\)/);
+  assert.match(block, /All-hands \(Mara; known to everyone\)/);
+  const { context } = agentContext(resolved, { people });
+  assert.deepEqual(context.entries.find((entry) => entry.title === "Security Assurance").knownBy, ["Lise"]);
+  assert.equal(context.entries.find((entry) => entry.title === "All-hands").public, true);
+});
