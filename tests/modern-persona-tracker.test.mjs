@@ -269,3 +269,138 @@ test("the agent can wear a saved outfit by name, then adjust it, and reads the w
   assert.equal(result.rows[0].value, "Pyjama top; Slippers. Off: Boots (under the bed)");
   assert.equal(applyAgentUpdates(rows, { wear: "Ballgown" }, wardrobe).changed, 0);
 });
+
+// ── Card wardrobes (Marinara 2.5.4), against a small fake of the package runtime ──
+
+import { activate as activatePersona } from "../packages/modern-persona-tracker/server.mjs";
+
+function fakePersonaRuntime(items) {
+  const documents = new Map();
+  const messages = [
+    { id: "u1", role: "user", activeSwipeIndex: 0, content: "Hi." },
+    { id: "a1", role: "assistant", activeSwipeIndex: 0, content: "Hello." },
+  ];
+  const chat = { id: "chat1", personaId: "ava", characterIds: ["mira1"], metadata: "{}" };
+  const cards = new Map([["ava", structuredClone(items)]]);
+  const picks = new Map();
+  const calls = [];
+  let next = 0;
+  let service = null;
+  let prompt = null;
+  const routes = {};
+  const wardrobe = {
+    list: async (id) => structuredClone(cards.get(id) ?? []),
+    async active(id) {
+      const list = cards.get(id) ?? [];
+      const pick = picks.get(id);
+      const outfit = pick ? list.find((item) => item.id === pick) : list.find((item) => item.default);
+      return { outfit: outfit ?? null, form: null, ...(outfit && !pick ? { outfitIsDefault: true } : {}) };
+    },
+    async setActive(id, { outfitId }) {
+      calls.push(["setActive", id, outfitId]);
+      picks.set(id, outfitId);
+    },
+    async addItem(id, item) {
+      calls.push(["addItem", id, item.name]);
+      const created = { id: `item${(next += 1)}`, name: item.name, kind: item.kind, description: item.description, summary: item.summary, pictures: [] };
+      cards.get(id).push(created);
+      return created;
+    },
+    async updateItem(id, itemId, changes) {
+      calls.push(["updateItem", id, itemId, changes]);
+      const item = cards.get(id).find((entry) => entry.id === itemId);
+      Object.assign(item, changes.name ? { name: changes.name } : {});
+      return item;
+    },
+    readPicture: async () => null,
+  };
+  const store = {
+    getById: async (packageId, id) => structuredClone(documents.get(`${packageId}/${id}`) ?? null),
+    async create(input) {
+      documents.set(`${input.packageId}/${input.id}`, { ...structuredClone(input), revision: 1 });
+      return true;
+    },
+    async update(input) {
+      const key = `${input.packageId}/${input.id}`;
+      const current = documents.get(key);
+      if (!current || current.revision !== input.expectedRevision) return null;
+      documents.set(key, { ...current, ...structuredClone(input), revision: current.revision + 1 });
+      return true;
+    },
+  };
+  const context = {
+    package: { id: "modern-persona-tracker" },
+    api: {
+      registerService: (name, value) => ((service = value), async () => {}),
+      registerPromptContext: (fn) => ((prompt = fn), async () => {}),
+      registerPrivilegedRoutes: async (register) => {
+        const add = (method) => (path, handler) => (routes[`${method} ${path}`] = handler);
+        await register({ get: add("GET"), put: add("PUT"), post: add("POST") });
+        return async () => {};
+      },
+      runtime: {
+        json: { parseJsonish: (text) => JSON.parse(text) },
+        logger: { error: () => {}, warn: () => {} },
+        wardrobe,
+        persistence: { documents: store, getChat: async (id) => (id === chat.id ? chat : null), listMessages: async () => messages, withChatLock: async (id, fn) => fn() },
+        resources: { listPersonas: async () => [{ id: "ava", data: { name: "Ava" } }] },
+      },
+    },
+  };
+  const call = async (method, path, body) => {
+    let status = 200;
+    let payload = null;
+    const reply = { status: (code) => ((status = code), reply), send: (value) => ((payload = value), reply) };
+    await routes[`${method} ${path}`]({ params: { chatId: chat.id }, body }, reply);
+    return { status, payload };
+  };
+  return { context, documents, messages, cards, picks, calls, call, get service() { return service; }, get prompt() { return prompt; } };
+}
+
+test("server: the persona card's wardrobe holds the saved outfits; the story and swipes switch it", async () => {
+  const fake = fakePersonaRuntime([
+    { id: "jeans", name: "Jeans and tee", kind: "outfit", description: "Blue jeans, a white tee and canvas sneakers.", summary: "", pictures: [], default: true },
+    { id: "suit", name: "Suit", kind: "outfit", description: "A charcoal suit.", summary: "", pictures: [] },
+  ]);
+  fake.documents.set("modern-persona-tracker/modern-persona-tracker:wardrobe:ava", {
+    id: "modern-persona-tracker:wardrobe:ava",
+    kind: "modern-persona-tracker-wardrobe",
+    revision: 1,
+    data: { schemaVersion: 1, outfits: [{ id: "w-gym001", name: "Gym", slots: { top: ["Tank top"] } }], pieces: [] },
+  });
+  await activatePersona(fake.context);
+  const agent = { type: "modern-persona-tracker" };
+  const input = { chatId: "chat1", chatMode: "roleplay", persona: { name: "Ava" } };
+
+  const prepared = await fake.service.prepareContext({ agent, context: input });
+  assert.deepEqual(fake.calls[0], ["addItem", "ava", "Gym"], "the old outfit is copied onto the persona card");
+  assert.deepEqual(Object.keys(prepared.wardrobe.outfits), ["Jeans and tee", "Suit", "Gym"]);
+  assert.equal(prepared.wardrobe.cardWears, "Jeans and tee");
+  assert.match(prepared.previousOutfit, /Blue jeans/u, "the card's worn outfit fills an empty outfit");
+
+  const wearSuit = JSON.stringify({ wear: "Suit", outfit: { top: ["Charcoal suit jacket"], bottom: ["Charcoal suit trousers"] } });
+  await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: wearSuit } } });
+  assert.deepEqual(fake.calls.at(-1), ["setActive", "ava", "suit"]);
+  let panel = (await fake.call("GET", "/chats/:chatId/rows")).payload;
+  const suit = panel.wardrobe.outfits.find((outfit) => outfit.name === "Suit");
+  assert.equal(suit.worn, true);
+  assert.equal(suit.slots.top[0].item, "Charcoal suit jacket", "the slots it was sorted into are saved with it");
+
+  // A second swipe wears the jeans; swiping back puts the suit back on the card.
+  fake.messages[1].activeSwipeIndex = 1;
+  await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: JSON.stringify({ wear: "Jeans and tee" }) } } });
+  assert.deepEqual(fake.calls.at(-1), ["setActive", "ava", "jeans"]);
+  fake.messages[1].activeSwipeIndex = 0;
+  await fake.prompt({ chatId: "chat1", mode: "roleplay", chatMeta: { enableAgents: true, activeAgentIds: ["modern-persona-tracker"] } });
+  assert.deepEqual(fake.calls.at(-1), ["setActive", "ava", "suit"]);
+
+  // A rename goes to the card; following can be turned off for the chat.
+  panel = (await fake.call("GET", "/chats/:chatId/rows")).payload;
+  panel.wardrobe.outfits.find((outfit) => outfit.name === "Suit").name = "Work suit";
+  await fake.call("PUT", "/chats/:chatId/wardrobe", { wardrobe: panel.wardrobe });
+  assert.equal(fake.cards.get("ava").find((item) => item.id === "suit").name, "Work suit");
+  await fake.call("PUT", "/chats/:chatId/settings", { followCardOutfit: false });
+  const quiet = fake.calls.length;
+  await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: JSON.stringify({ wear: "Jeans and tee" }) } } });
+  assert.equal(fake.calls.length, quiet);
+});

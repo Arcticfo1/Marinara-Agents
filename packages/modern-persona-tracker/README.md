@@ -44,7 +44,20 @@ Each persona has one wardrobe, shared by every chat with that persona. Open **Wa
 - **Wear** puts a saved outfit on. It replaces what's worn in each slot. Pieces left somewhere stay where they are. Accessories the outfit doesn't include, such as a watch, stay on. Locked and turned-off slots don't change.
 - The **star** makes an outfit the default, worn when a chat starts and the story hasn't shown any clothes.
 - The refresh button replaces a saved outfit with what your persona wears now. The **×** button deletes it from every chat.
-- The tracker reads your wardrobe. When the story says your persona changed into a saved outfit, such as "her gym clothes" with an outfit called Gym, it puts that outfit on. It never changes the wardrobe, and the main model never sees it.
+- The tracker reads your wardrobe. When the story says your persona changed into a saved outfit, such as "her gym clothes" with an outfit called Gym, it puts that outfit on. It never adds or renames outfits.
+
+### Card wardrobes (Marinara 2.5.4 and later)
+
+From Engine 2.5.4, persona cards have their own **Wardrobe**, and the tracker uses it for saved outfits:
+
+- The first time the tracker runs, it copies the outfits you saved in the tracker onto the persona card. After that, outfits you save or rename in the panel are saved to the card. Add pictures, descriptions and sprite folders in the persona editor, and delete outfits there.
+- When the story puts on a saved outfit, the card wears it in that chat too, so pictures and the avatar match. Other clothes change only the tracker's slots; the card keeps the last saved outfit. To stop the switching in a chat, clear **Change the card's outfit when the story puts a saved one on** under **Wardrobe**.
+- If you swipe back to an earlier reply, the card gets that reply's outfit back before the next reply, unless you changed the card's outfit yourself since.
+- An outfit made in the persona editor has only a description. The first time it's worn, the tracker sorts it into slots and keeps those pieces with the outfit.
+- Forms, such as a disguise or a transformation, are listed under **Wardrobe**. Switch them in Chat Settings; the tracker only reads them.
+- Saved single pieces stay in the tracker.
+
+The tracker's block tells the model that it is newer than the persona card's outfit line. If your preset shows the **Current Wardrobe** section, you can hide it, since the tracker sends the same clothes in more detail.
 
 ## Using another device
 

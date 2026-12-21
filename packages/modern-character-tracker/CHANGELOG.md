@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — 2026-12-21
+
+- On Marinara Engine 2.5.4 and later, saved outfits live in each character card's own **Wardrobe**. Outfits saved in the tracker are copied onto the card the first time it runs. Saved single pieces stay in the tracker.
+- When the story puts on a saved outfit, the card wears it in that chat too, so pictures, the avatar and sprites match. Other clothes change only the tracker's slots. A checkbox under **Wardrobe** turns this off for a chat.
+- Swiping back to an earlier reply puts that reply's outfit back on the card, unless you changed it yourself since.
+- An outfit made in the card editor is sorted into slots the first time it's worn.
+- **Wardrobe** shows outfit pictures, the outfit worn in this chat and the card's Forms.
+- Asks for two more permissions: changing chats and editing characters.
+
 ## 0.1.3 — 2026-12-20
 
 - Works again with Marinara Engine 2.5.4. After the update, this section kept saying the device needs Admin Access, and entering the Admin Secret didn't help: Engine 2.5.4 keeps admin access in a browser cookie, and this section's requests weren't sending what the Engine checks for it. Older Engines still work as before.

@@ -17,6 +17,7 @@ import {
   outfitOf,
   promptBlock,
   resolveState,
+  syncCardWardrobe,
   withAgentRows,
   writeState,
 } from "../packages/modern-character-tracker/core.mjs";
@@ -258,7 +259,7 @@ test("Modern Intimacy Tracker reads this tracker's outfits, from before the newe
 
 import { activate } from "../packages/modern-character-tracker/server.mjs";
 
-function fakeRuntime() {
+function fakeRuntime({ wardrobe } = {}) {
   const documents = new Map();
   const messages = [msg("u1", "user", 0, "Hi Mira."), msg("a1", "assistant", 0, "Mira waved.")];
   const chat = { id: "chat1", groupId: "g1", personaId: "ava", characterIds: ["mira1", "theo1"], metadata: "{}" };
@@ -311,6 +312,7 @@ function fakeRuntime() {
           withChatLock: async (id, fn) => fn(),
           listGameStates: async () => gameStates,
         },
+        ...(wardrobe ? { wardrobe } : {}),
         resources: {
           listCharacters: async (ids) =>
             ids.map((id) => ({ id, data: JSON.stringify({ name: id === "mira1" ? "Mira" : "Theo", description: `${id} wears a grey hoodie.` }) })),
@@ -318,7 +320,7 @@ function fakeRuntime() {
       },
     },
   };
-  const call = async (method, path, body) => {
+  const call = async (method, path, body, query) => {
     let status = 200;
     let payload = null;
     const reply = {
@@ -331,7 +333,7 @@ function fakeRuntime() {
         return reply;
       },
     };
-    await routes[`${method} ${path}`]({ params: { chatId: chat.id }, body }, reply);
+    await routes[`${method} ${path}`]({ params: { chatId: chat.id }, body, query }, reply);
     return { status, payload };
   };
   return { context, chat, messages, gameStates, documents, call, get service() { return service; }, get prompt() { return promptContributor; } };
@@ -406,4 +408,169 @@ test("server: a turn saves the people, remembers the NPC and feeds the prompt", 
   fake.messages.push(msg("u2", "user", 0, "Did Dave come back?"));
   const recall = await fake.prompt({ chatId: "chat1", mode: "roleplay", chatMeta: meta });
   assert.match(recall, /Dave: looks: Red beard, broken nose; last seen wearing: Hi-vis vest/u);
+});
+
+// ── Card wardrobes (Marinara 2.5.4) ──
+
+test("our wardrobe lines up with the card's: same names link, the rest is copied over, the card names win", () => {
+  let next = 0;
+  const newId = () => `w-new${String((next += 1)).padStart(3, "0")}`;
+  const ours = {
+    outfits: [
+      { id: "w-gym001", name: "Gym", slots: { top: ["Sports top"] } },
+      { id: "w-work01", name: "work clothes", slots: { top: ["Blazer"] }, isDefault: true },
+      { id: "w-gone01", name: "Old", slots: { top: ["Tee"] }, cardItemId: "deleted-item" },
+    ],
+    pieces: [{ id: "w-pc0001", slot: "top", item: "Red scarf" }],
+  };
+  const items = [
+    { id: "work", name: "Work clothes", kind: "outfit", default: true },
+    { id: "pyj", name: "Pyjamas", kind: "outfit" },
+    { id: "pyj2", name: "pyjamas", kind: "outfit" },
+    { id: "wolf", name: "Wolf", kind: "form" },
+  ];
+  const { wardrobe, toAdd } = syncCardWardrobe(ours, items, newId);
+  assert.deepEqual(wardrobe.outfits.map((outfit) => [outfit.name, outfit.cardItemId ?? null]), [
+    ["Work clothes", "work"],
+    ["Pyjamas", "pyj"],
+    ["pyjamas (2)", "pyj2"],
+    ["Gym", null],
+  ]);
+  assert.equal(wardrobe.outfits[0].slots.top[0].item, "Blazer", "the linked outfit keeps our pieces");
+  assert.equal(wardrobe.outfits[0].isDefault, true);
+  assert.deepEqual(toAdd.map((outfit) => outfit.name), ["Gym"]);
+  assert.equal(wardrobe.pieces[0].item, "Red scarf", "saved pieces stay ours");
+});
+
+function fakeCardWardrobe(items) {
+  const cards = new Map(Object.entries(structuredClone(items)));
+  const picks = new Map();
+  const calls = [];
+  let next = 0;
+  const host = {
+    async list(id) {
+      return structuredClone(cards.get(id) ?? []);
+    },
+    async active(id, { chatId }) {
+      const list = cards.get(id) ?? [];
+      const pick = picks.get(`${chatId}:${id}`);
+      const outfit = pick ? list.find((item) => item.id === pick) : list.find((item) => item.default);
+      return { outfit: outfit ? structuredClone(outfit) : null, form: null, ...(outfit && !pick ? { outfitIsDefault: true } : {}) };
+    },
+    async setActive(id, { chatId, outfitId }) {
+      calls.push(["setActive", id, outfitId]);
+      picks.set(`${chatId}:${id}`, outfitId);
+    },
+    async addItem(id, item) {
+      calls.push(["addItem", id, item.name, item.description]);
+      const created = { id: `item${(next += 1)}`, name: item.name, kind: item.kind, description: item.description ?? "", summary: item.summary ?? "", pictures: [], ...(item.default ? { default: true } : {}) };
+      cards.set(id, [...(cards.get(id) ?? []), created]);
+      return created;
+    },
+    async updateItem(id, itemId, changes) {
+      calls.push(["updateItem", id, itemId, changes]);
+      const list = cards.get(id);
+      const item = list.find((entry) => entry.id === itemId);
+      if (changes.name) item.name = changes.name;
+      if (changes.description !== undefined) item.description = changes.description;
+      if (changes.default === true) for (const entry of list) entry.default = entry === item;
+      if (changes.default === false) delete item.default;
+      return structuredClone(item);
+    },
+    async readPicture(id, itemId, index) {
+      return itemId === "pyj" && index === 0 ? { mimeType: "image/png", base64: "AAAA" } : null;
+    },
+  };
+  return { host, cards, picks, calls };
+}
+
+test("server: card wardrobes hold the saved outfits; the story switches the card's outfit and swipes put it back", async () => {
+  const card = fakeCardWardrobe({
+    mira1: [
+      { id: "work", name: "Work clothes", kind: "outfit", description: "A navy blazer over a white blouse, grey trousers and black flats.", summary: "Navy blazer, white blouse", pictures: [], default: true },
+      { id: "pyj", name: "Pyjamas", kind: "outfit", description: "Blue flannel pyjamas and fluffy slippers.", summary: "", pictures: [{ index: 0 }] },
+      { id: "wolf", name: "Wolf", kind: "form", description: "A grey wolf.", summary: "Grey wolf", pictures: [] },
+    ],
+  });
+  const fake = fakeRuntime({ wardrobe: card.host });
+  // An outfit saved here before the card had a wardrobe.
+  fake.documents.set("modern-character-tracker/modern-character-tracker:wardrobe:mira1", {
+    id: "modern-character-tracker:wardrobe:mira1",
+    kind: "modern-character-tracker-wardrobe",
+    revision: 1,
+    data: { schemaVersion: 1, outfits: [{ id: "w-gym001", name: "Gym", slots: { top: ["Sports top"], footwear: ["Trainers"] } }], pieces: [] },
+  });
+  await activate(fake.context);
+  const agent = { type: "modern-character-tracker" };
+  const input = { chatId: "chat1", chatMode: "roleplay", characters: [{ id: "mira1", name: "Mira" }], gameState: { presentCharacters: [{ characterId: "mira1", name: "Mira" }] } };
+
+  const prepared = await fake.service.prepareContext({ agent, context: input });
+  assert.deepEqual(card.calls[0], ["addItem", "mira1", "Gym", "Top: Sports top. Footwear: Trainers."], "the old outfit is copied onto the card");
+  const closet = prepared.here.c1.wardrobe;
+  assert.deepEqual(Object.keys(closet.outfits), ["Work clothes", "Pyjamas", "Gym"]);
+  assert.match(closet.outfits.Pyjamas, /Blue flannel pyjamas.*not sorted into slots yet/u);
+  assert.equal(closet.outfits.Gym, "top: Sports top; footwear: Trainers");
+  assert.equal(closet.cardWears, "Work clothes");
+  assert.equal(closet.forms.Wolf, "Grey wolf");
+  assert.match(prepared.here.c1.previousOutfit, /navy blazer/u, "the card's worn outfit fills an empty outfit");
+
+  // The story puts the pyjamas on: the card wears them too, and the slots become the outfit's saved pieces.
+  const reply = JSON.stringify({ people: { c1: { wear: "Pyjamas", outfit: { top: ["Blue flannel pyjama top"], bottom: ["Blue flannel pyjama bottoms"], footwear: ["Fluffy slippers"] } } } });
+  await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: reply } } });
+  assert.deepEqual(card.calls.at(-1), ["setActive", "mira1", "pyj"]);
+  let panel = (await fake.call("GET", "/chats/:chatId/state")).payload;
+  let pyjamas = panel.people[0].wardrobe.outfits.find((outfit) => outfit.name === "Pyjamas");
+  assert.equal(pyjamas.worn, true);
+  assert.equal(pyjamas.slots.top[0].item, "Blue flannel pyjama top");
+  assert.equal(panel.people[0].rows.find((row) => row.id === "outfit").value, "Blue flannel pyjama top; Blue flannel pyjama bottoms; Fluffy slippers");
+
+  // Clothes that aren't a saved outfit leave the card on the last saved one.
+  const calls = card.calls.length;
+  fake.messages.push(msg("u2", "user", 0, "Mira pulled on a hoodie."), msg("a2", "assistant", 0, "She zipped it up."));
+  await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: JSON.stringify({ people: { c1: { outfit: { outerwear: ["Grey hoodie"] } } } }) } } });
+  assert.equal(card.calls.length, calls, "no card change for unsaved clothes");
+
+  // A second swipe wears the work clothes; swiping back puts the pyjamas back on the card before the next reply.
+  fake.messages[3].activeSwipeIndex = 1;
+  await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: JSON.stringify({ people: { c1: { wear: "Work clothes" } } }) } } });
+  assert.deepEqual(card.calls.at(-1), ["setActive", "mira1", "work"]);
+  fake.messages[3].activeSwipeIndex = 0;
+  const meta = { enableAgents: true, activeAgentIds: ["modern-character-tracker"] };
+  await fake.prompt({ chatId: "chat1", mode: "roleplay", chatMeta: meta });
+  assert.deepEqual(card.calls.at(-1), ["setActive", "mira1", "pyj"]);
+
+  // Someone changes the card's outfit by hand: a swipe no longer overrides it.
+  card.picks.set("chat1:mira1", "work");
+  fake.messages[3].activeSwipeIndex = 1;
+  await fake.prompt({ chatId: "chat1", mode: "roleplay", chatMeta: meta });
+  fake.messages[3].activeSwipeIndex = 0;
+  const before = card.calls.length;
+  await fake.prompt({ chatId: "chat1", mode: "roleplay", chatMeta: meta });
+  assert.equal(card.calls.length, before);
+
+  // Panel edits go to the card: a rename, the default star, a new outfit. Card outfits can't be deleted here.
+  panel = (await fake.call("GET", "/chats/:chatId/state")).payload;
+  const wardrobe = panel.people[0].wardrobe;
+  wardrobe.outfits.find((outfit) => outfit.name === "Pyjamas").name = "Sleepwear";
+  for (const outfit of wardrobe.outfits) outfit.isDefault = outfit.name === "Gym";
+  wardrobe.outfits = wardrobe.outfits.filter((outfit) => outfit.name !== "Work clothes");
+  wardrobe.outfits.push({ id: "w-date01", name: "Date night", slots: { top: ["Red dress"] }, isDefault: false });
+  const saved = await fake.call("PUT", "/chats/:chatId/wardrobe", { characterId: "mira1", wardrobe });
+  assert.equal(saved.status, 200);
+  const names = card.cards.get("mira1").filter((item) => item.kind === "outfit").map((item) => [item.name, item.default === true]);
+  assert.deepEqual(names, [["Work clothes", false], ["Sleepwear", false], ["Gym", true], ["Date night", false]]);
+  assert.deepEqual(saved.payload.people[0].wardrobe.outfits.map((outfit) => outfit.name), ["Work clothes", "Sleepwear", "Gym", "Date night"]);
+
+  // The panel's Wear puts the card outfit on in this chat; pictures come from the card.
+  const work = saved.payload.people[0].wardrobe.outfits[0];
+  await fake.call("POST", "/chats/:chatId/wear", { key: "char:mira1", outfitId: work.id });
+  assert.deepEqual(card.calls.at(-1), ["setActive", "mira1", "work"]);
+  const pictured = await fake.call("GET", "/chats/:chatId/wardrobe-picture", undefined, { characterId: "mira1", itemId: "pyj", index: "0" });
+  assert.equal(pictured.payload.dataUrl, "data:image/png;base64,AAAA");
+
+  // With following turned off, the story changes the slots but not the card.
+  await fake.call("PUT", "/chats/:chatId/settings", { off: panel.settings.off, followCardOutfit: false });
+  const quiet = card.calls.length;
+  await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: JSON.stringify({ people: { c1: { wear: "Sleepwear" } } }) } } });
+  assert.equal(card.calls.length, quiet);
 });

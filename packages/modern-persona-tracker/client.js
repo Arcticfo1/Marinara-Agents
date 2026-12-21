@@ -218,6 +218,9 @@
     .saved-outfit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; gap: 0.125rem; align-items: center; }
     .saved-outfit .summary { grid-column: 1 / -1; padding: 0 0.25rem; color: var(--muted-foreground, #a1a1aa);
       font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); line-height: 1.35; }
+    .outfit-picture { grid-column: 1 / -1; max-width: 6rem; max-height: 6rem; border-radius: var(--radius-sm, 0.375rem); object-fit: cover; }
+    .follow { display: flex; gap: 0.375rem; align-items: center; color: var(--muted-foreground, #a1a1aa);
+      font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); }
     .save-outfit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem; align-items: center; }
     .group-title { color: var(--muted-foreground, #a1a1aa); font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); font-weight: 600; }
     .saved-pieces { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
@@ -242,6 +245,8 @@
       this._avatar = null;
       this._wardrobe = null;
       this._wardrobeOpen = false;
+      this._settings = { followCardOutfit: true };
+      this._pictures = new Map(); // item id -> data URL, or a pending promise
       this._queued = [];
       this._rerunning = false;
       this._outfitEdit = false;
@@ -347,6 +352,7 @@
         this._persona = persona;
         this._avatar = avatar;
         this._wardrobe = wardrobe;
+        if (body?.settings && typeof body.settings === "object") this._settings = body.settings;
         this._status = "ready";
         this.render();
       } catch (error) {
@@ -371,6 +377,54 @@
 
     saveWardrobe() {
       return this.send("wardrobe", "PUT", () => ({ wardrobe: this._wardrobe }), "Could not save the wardrobe");
+    }
+
+    saveSettings() {
+      return this.send("settings", "PUT", () => ({ followCardOutfit: this._settings.followCardOutfit !== false }), "Could not save the setting");
+    }
+
+    /** The chat's switch: does the story change the persona card's worn outfit? */
+    followToggle() {
+      const label = document.createElement("label");
+      label.className = "follow";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = this._settings.followCardOutfit !== false;
+      box.addEventListener("change", () => {
+        this._settings = { ...this._settings, followCardOutfit: box.checked };
+        void this.saveSettings();
+      });
+      label.append(box, document.createTextNode(" Change the card's outfit when the story puts a saved one on (this chat)"));
+      label.title = "Pictures and the avatar follow the persona card's outfit";
+      return label;
+    }
+
+    /** An outfit's first card picture, read once per panel. */
+    picture(saved) {
+      const image = document.createElement("img");
+      image.className = "outfit-picture";
+      image.alt = saved.name;
+      const show = (url) => {
+        if (typeof url === "string" && url) image.src = url;
+        else image.remove();
+      };
+      const cached = this._pictures.get(saved.cardItemId);
+      if (typeof cached === "string") show(cached);
+      else {
+        const pending =
+          cached ??
+          apiFetch(`${API_ROOT}/${encodeURIComponent(this._chatId)}/wardrobe-picture?itemId=${encodeURIComponent(saved.cardItemId)}&index=0`)
+            .then((response) => (response.ok ? response.json() : null))
+            .then((body) => {
+              const url = typeof body?.dataUrl === "string" && body.dataUrl.startsWith("data:image/") ? body.dataUrl : "";
+              this._pictures.set(saved.cardItemId, url);
+              return url;
+            })
+            .catch(() => "");
+        this._pictures.set(saved.cardItemId, pending);
+        pending.then(show);
+      }
+      return image;
     }
 
     wear(outfitId) {
@@ -1047,8 +1101,13 @@
       details.append(body);
       const outfit = this.outfitRow();
       const canDress = Boolean(outfit && !outfit.off);
+      const onCard = wardrobe.card === true;
 
-      if (count === 0) {
+      if (onCard) {
+        body.append(this.note("Saved outfits are the persona card's Wardrobe. Add pictures, descriptions and sprite folders in the persona editor; delete outfits there too."));
+        if (wardrobe.form) body.append(this.note(`Form: ${wardrobe.form}`));
+        body.append(this.followToggle());
+      } else if (count === 0) {
         body.append(
           this.note(
             "Save what your persona wears now as a named outfit, or save single pieces with the bookmark button. The tracker puts saved outfits on when the story says so, in every chat with this persona.",
@@ -1117,20 +1176,30 @@
           },
         );
         replace.disabled = !canDress;
-        const remove = this.iconButton(ICONS.remove, `Delete ${saved.name}`, "Delete this saved outfit", () => {
-          if (!globalThis.confirm?.(`Delete the saved outfit "${saved.name}"? Every chat with this persona loses it.`)) return;
-          wardrobe.outfits = wardrobe.outfits.filter((other) => other !== saved);
-          this.render();
-          void this.saveWardrobe();
-        });
+        const remove = saved.cardItemId
+          ? document.createElement("span")
+          : this.iconButton(ICONS.remove, `Delete ${saved.name}`, "Delete this saved outfit", () => {
+              if (!globalThis.confirm?.(`Delete the saved outfit "${saved.name}"? Every chat with this persona loses it.`)) return;
+              wardrobe.outfits = wardrobe.outfits.filter((other) => other !== saved);
+              this.render();
+              void this.saveWardrobe();
+            });
         const pieces = document.createElement("div");
         pieces.className = "summary";
-        pieces.textContent =
-          SLOTS.filter(([id]) => saved.slots?.[id]?.length)
-            .map(([id, label]) => `${label}: ${saved.slots[id].map((piece) => piece.item).join(", ")}`)
-            .join(" · ") || "No pieces";
+        const sorted = SLOTS.filter(([id]) => saved.slots?.[id]?.length)
+          .map(([id, label]) => `${label}: ${saved.slots[id].map((piece) => piece.item).join(", ")}`)
+          .join(" · ");
+        pieces.textContent = [saved.worn ? "Worn in this chat" : "", sorted || (saved.text ? `${saved.text} (sorted into slots when first worn)` : "No pieces")].filter(Boolean).join(" · ");
         line.append(name, wear, star, replace, remove, pieces);
+        if (saved.cardItemId && saved.pictures > 0) line.append(this.picture(saved));
         body.append(line);
+      }
+
+      if (onCard && wardrobe.forms?.length) {
+        const forms = document.createElement("div");
+        forms.className = "summary";
+        forms.textContent = `Forms (change them in Chat Settings): ${wardrobe.forms.map((entry) => entry.name).join(", ")}`;
+        body.append(forms);
       }
 
       const form = document.createElement("form");

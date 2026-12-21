@@ -58,11 +58,24 @@ Thoughts are what a character is thinking and hasn't said. The model gets them w
 
 The outfit works as in Modern Persona Tracker: seven slots (Outerwear, Top, Bottom, Underwear, Legwear, Footwear, Accessories), each piece **on**, **open**, **pushed aside**, **half off** or **off** with where it was left. Select the pencil to edit a character's outfit.
 
-Each card character has one wardrobe, shared by every chat with that card. Open **Wardrobe** at the bottom of the card. Save the current outfit under a name, save single pieces with the bookmark, put an outfit on with **Wear**, and star a default for chats that start without clothes shown. The tracker reads the wardrobe and puts a saved outfit on when the story says so; it never changes the wardrobe.
+Each card character has one wardrobe, shared by every chat with that card. Open **Wardrobe** at the bottom of the card. Save the current outfit under a name, save single pieces with the bookmark, put an outfit on with **Wear**, and star a default for chats that start without clothes shown. The tracker reads the wardrobe and puts a saved outfit on when the story says so. It never adds or renames outfits.
 
 When a chat starts and the story hasn't shown clothes, the tracker uses the starred outfit, or else the outfit described in the card. In a chat that already has outfits from the built-in tracker, the first turn keeps that text as the outfit, and the tracker sorts it into slots. It runs after a reply, so the panel stays empty until the first reply after you add it.
 
 The tracker keeps clothes as they are unless the story changes them. It never empties a slot that has clothes in it; to remove a piece for good, delete it in the panel.
+
+### Card wardrobes (Marinara 2.5.4 and later)
+
+From Engine 2.5.4, character cards have their own **Wardrobe**, and the tracker uses it for saved outfits:
+
+- The first time the tracker runs, it copies the outfits you saved in the tracker onto the card. After that, outfits you save or rename in the panel are saved to the card. Add pictures, descriptions and sprite folders in the card editor, and delete outfits there.
+- When the story puts on a saved outfit, the card wears it in that chat too, so pictures, the avatar and sprites match. Other clothes change only the tracker's slots; the card keeps the last saved outfit. To stop the switching in a chat, clear **Change the card's outfit when the story puts a saved one on** under **Wardrobe**.
+- If you swipe back to an earlier reply, the card gets that reply's outfit back before the next reply, unless you changed the card's outfit yourself since.
+- An outfit made in the card editor has only a description. The first time it's worn, the tracker sorts it into slots and keeps those pieces with the outfit.
+- Forms, such as a disguise or a transformation, are listed under **Wardrobe**. Switch them in Chat Settings; the tracker only reads them.
+- Saved single pieces stay in the tracker.
+
+The tracker's block tells the model that it is newer than the card's outfit line. If your preset shows the **Current Wardrobe** section, you can hide it, since the tracker sends the same clothes in more detail.
 
 ## NPCs
 

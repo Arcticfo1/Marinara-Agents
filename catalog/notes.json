@@ -812,6 +812,12 @@
     "modern-character-tracker": {
       "versions": [
         {
+          "version": "0.2.0",
+          "date": "2026-12-21",
+          "notes": "- On Marinara Engine 2.5.4 and later, saved outfits live in each character card's own **Wardrobe**. Outfits saved in the tracker are copied onto the card the first time it runs. Saved single pieces stay in the tracker.\n- When the story puts on a saved outfit, the card wears it in that chat too, so pictures, the avatar and sprites match. Other clothes change only the tracker's slots. A checkbox under **Wardrobe** turns this off for a chat.\n- Swiping back to an earlier reply puts that reply's outfit back on the card, unless you changed it yourself since.\n- An outfit made in the card editor is sorted into slots the first time it's worn.\n- **Wardrobe** shows outfit pictures, the outfit worn in this chat and the card's Forms.\n- Asks for two more permissions: changing chats and editing characters.",
+          "highlight": true
+        },
+        {
           "version": "0.1.3",
           "date": "2026-12-20",
           "notes": "- Works again with Marinara Engine 2.5.4. After the update, this section kept saying the device needs Admin Access, and entering the Admin Secret didn't help: Engine 2.5.4 keeps admin access in a browser cookie, and this section's requests weren't sending what the Engine checks for it. Older Engines still work as before.",
@@ -963,6 +969,12 @@
     },
     "modern-persona-tracker": {
       "versions": [
+        {
+          "version": "0.3.0",
+          "date": "2026-12-21",
+          "notes": "- On Marinara Engine 2.5.4 and later, saved outfits live in the persona card's own **Wardrobe**. Outfits saved in the tracker are copied onto the card the first time it runs. Saved single pieces stay in the tracker.\n- When the story puts on a saved outfit, the persona card wears it in that chat too, so pictures and the avatar match. Other clothes change only the tracker's slots. A checkbox under **Wardrobe** turns this off for a chat.\n- Swiping back to an earlier reply puts that reply's outfit back on the card, unless you changed it yourself since.\n- An outfit made in the persona editor is sorted into slots the first time it's worn. A chat with no clothes shown starts from the card's worn or default outfit.\n- **Wardrobe** shows outfit pictures, the outfit worn in this chat and the card's Forms.\n- Asks for two more permissions: changing chats and editing characters.",
+          "highlight": true
+        },
         {
           "version": "0.2.4",
           "date": "2026-12-20",
