@@ -3196,15 +3196,15 @@
         "schemaVersion": 2,
         "capabilityApi": {
           "major": 1,
-          "minor": 14
+          "minor": 819
         },
         "builtAgainst": {
-          "engineVersion": "2.5.3",
-          "engineCommit": "743be3a04298f1286cf2120dda72fd12ec5badc5"
+          "engineVersion": "2.5.4",
+          "engineCommit": "c917bd8653ed01df9e81df85887298d7895f4736"
         },
         "id": "modern-character-tracker",
         "name": "Modern Character Tracker",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "description": "Keeps each character's outfit piece by piece, condition, sleep and meals, activity, belongings and private thoughts, with a wardrobe for each card and a memory of minor NPCs, and gives them to the model every turn. Pairs with the built-in Character Tracker. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3260,9 +3260,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-character-tracker-0.2.0.zip",
-        "sha256": "25a610db96d07b00368b46c73ad8d48c187ee5dff5d06c1932e8a8a216d1dd2b",
-        "bytes": 170423
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-character-tracker-0.2.1.zip",
+        "sha256": "1a27d81414b1038378ceca2d16a03dcda47daadf97052a008bbee7ff17f4cd6f",
+        "bytes": 170424
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-character-tracker/README.md"
     },
@@ -3344,15 +3344,15 @@
         "schemaVersion": 2,
         "capabilityApi": {
           "major": 1,
-          "minor": 14
+          "minor": 819
         },
         "builtAgainst": {
-          "engineVersion": "2.5.3",
-          "engineCommit": "743be3a04298f1286cf2120dda72fd12ec5badc5"
+          "engineVersion": "2.5.4",
+          "engineCommit": "c917bd8653ed01df9e81df85887298d7895f4736"
         },
         "id": "modern-persona-tracker",
         "name": "Modern Persona Tracker",
-        "version": "0.3.0",
+        "version": "0.3.1",
         "description": "Keeps your persona's outfit piece by piece, condition, sleep and meals, activity, belongings and unanswered messages, with a wardrobe of saved outfits, and gives them to the model every turn. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
         "engine": {
           "min": "2.5.0",
@@ -3408,9 +3408,9 @@
       },
       "category": "tracker",
       "artifact": {
-        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-persona-tracker-0.3.0.zip",
-        "sha256": "5e1602a025cfc71f9acb6af530dd8a40685af1ae74816f9a8319b2f249995e8a",
-        "bytes": 132857
+        "url": "https://raw.githubusercontent.com/Arcticfo1/Marinara-Agents/main/artifacts/modern-persona-tracker-0.3.1.zip",
+        "sha256": "c4d8bd4800f0a6125e03abbce7dd8bbf32172177e6d9d16411ffaa3e9348cfa3",
+        "bytes": 132858
       },
       "documentationUrl": "https://github.com/Arcticfo1/Marinara-Agents/blob/main/packages/modern-persona-tracker/README.md"
     },

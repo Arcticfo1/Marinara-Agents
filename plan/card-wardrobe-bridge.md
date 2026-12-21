@@ -111,6 +111,7 @@ Adds `chat-write` (`setActive`) and `character-write` (`addItem`, `updateItem`).
 - Picture route `GET /chats/:chatId/wardrobe-picture` returns a data URL from `readPicture`.
 - Our block's heading says it is newer than the card's outfit line and Current Wardrobe.
 - Permissions added: `chat-write`, `character-write`.
+- `character-write` needs `capabilityApi` 1.819 or newer in the manifest (Engine 2.5.3 has 1.837, 2.5.4 has 1.876). Character 0.2.0 and persona 0.3.0 still declared 1.14, so the Engine dropped both catalog entries without an error. Fixed in 0.2.1 and 0.3.1; `scripts/build-modern-packages.mjs` now refuses that combination.
 
 ## Engine checks (2026-12-21, Engine 2.5.4 c917bd8)
 

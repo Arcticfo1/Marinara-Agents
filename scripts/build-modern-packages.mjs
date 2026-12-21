@@ -25,6 +25,10 @@ async function buildPackage(id) {
   const packageRoot = join(repoRoot, "packages", id);
   const manifest = JSON.parse(await readFile(join(packageRoot, "manifest.json"), "utf8"));
   if (manifest.id !== id) throw new Error(`packages/${id}/manifest.json names ${manifest.id}`);
+  // The Engine silently drops a catalog entry that breaks this rule, so the update never shows up.
+  if (manifest.permissions.includes("character-write") && !(manifest.capabilityApi.minor >= 819)) {
+    throw new Error(`${id} asks for character-write, which needs capabilityApi 1.819 or newer`);
+  }
 
   const agentDefinitions = JSON.parse(await readFile(join(packageRoot, "agents.json"), "utf8"));
   if (agentDefinitions[0]?.id !== id) throw new Error(`packages/${id}/agents.json must define the ${id} agent first`);
