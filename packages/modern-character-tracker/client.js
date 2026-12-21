@@ -29,7 +29,6 @@
   ];
   const ROW_LABELS = new Map(AGENT_ROWS);
   const PIECE_STATES = ["on", "open", "pushed aside", "half off", "off"];
-  const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
   const icon = (paths) =>
     `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
   const ICONS = {
@@ -98,7 +97,8 @@
   function apiFetch(url, { method = "GET", body } = {}) {
     const headers = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (UNSAFE_METHODS.has(method)) headers["x-marinara-csrf"] = "1";
+    // Engine 2.5.4 keeps admin access in a cookie that counts only on requests with this header, reads included.
+    headers["x-marinara-csrf"] = "1";
     const secret = storedAdminSecret();
     if (secret) headers["X-Admin-Secret"] = secret;
     return fetch(url, { method, credentials: "same-origin", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });

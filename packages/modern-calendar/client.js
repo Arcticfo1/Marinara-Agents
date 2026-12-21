@@ -24,7 +24,6 @@
   const PLACE_FIELDS = ["location", "weather", "temperature"];
   const OCCASIONS = [["birthday", "Birthday"], ["anniversary", "Anniversary"], ["other", "Other yearly date"]];
   const KIND_NAMES = { event: "event", routine: "routine", yearly: "yearly date" };
-  const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
   const icon = (paths, size = 14) =>
     `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
@@ -171,7 +170,8 @@
   function apiFetch(url, { method = "GET", body } = {}) {
     const headers = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (UNSAFE_METHODS.has(method)) headers["x-marinara-csrf"] = "1";
+    // Engine 2.5.4 keeps admin access in a cookie that counts only on requests with this header, reads included.
+    headers["x-marinara-csrf"] = "1";
     const secret = storedAdminSecret();
     if (secret) headers["X-Admin-Secret"] = secret;
     return fetch(url, {

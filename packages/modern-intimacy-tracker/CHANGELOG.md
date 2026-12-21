@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21 — 2026-12-20
+
+- Works again with Marinara Engine 2.5.4. After the update, this section kept saying the device needs Admin Access, and entering the Admin Secret didn't help: Engine 2.5.4 keeps admin access in a browser cookie, and this section's requests weren't sending what the Engine checks for it. Older Engines still work as before.
+
 ## 0.1.20 — 2026-12-19
 
 - The calendar date label shows day first, then month, such as "Fri 11/12" for 11 December, to match Modern Calendar 0.4.4.

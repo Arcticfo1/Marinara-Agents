@@ -9,7 +9,6 @@
   const PACKAGE_ID = "modern-intimacy-tracker";
   const POLL_MS = 4000;
   const BAR_MAX = 150;
-  const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
   const SECTION_TITLE = "Modern Intimacy Tracker";
   const COLLAPSE_KEY = "modern-intimacy-tracker:collapsed";
   const OVERLAY_STATES = ["off", "open", "pushed aside", "half off"];
@@ -203,7 +202,8 @@
   function apiFetch(url, { method = "GET", body } = {}) {
     const headers = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (UNSAFE_METHODS.has(method)) headers["x-marinara-csrf"] = "1";
+    // Engine 2.5.4 keeps admin access in a cookie that counts only on requests with this header, reads included.
+    headers["x-marinara-csrf"] = "1";
     const secret = storedAdminSecret();
     if (secret) headers["X-Admin-Secret"] = secret;
     return fetch(url, {

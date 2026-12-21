@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1 — 2026-12-20
+
+- Works again with Marinara Engine 2.5.4. After the update, this section kept saying the device needs Admin Access, and entering the Admin Secret didn't help: Engine 2.5.4 keeps admin access in a browser cookie, and this section's requests weren't sending what the Engine checks for it. Older Engines still work as before.
+
 ## 2.3.0 — 2026-12-20
 
 - Each check has a **What it read** toggle: the lorebook entries it used, with their lorebook, the character cards by name, and the tracker text exactly as the model got it. Checks from earlier versions don't have it.

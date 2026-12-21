@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 — 2026-12-20
+
+- Works again with Marinara Engine 2.5.4. After the update, this section kept saying the device needs Admin Access, and entering the Admin Secret didn't help: Engine 2.5.4 keeps admin access in a browser cookie, and this section's requests weren't sending what the Engine checks for it. Older Engines still work as before.
+
 ## 0.1.2 — 2026-12-18
 
 - In Safari, the tracker window no longer jumps back to the top when this section redraws, such as after a save or when the agent updates it. The window keeps its place.

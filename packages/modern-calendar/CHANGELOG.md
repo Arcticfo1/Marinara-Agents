@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 — 2026-12-20
+
+- Works again with Marinara Engine 2.5.4. After the update, this section kept saying the device needs Admin Access, and entering the Admin Secret didn't help: Engine 2.5.4 keeps admin access in a browser cookie, and this section's requests weren't sending what the Engine checks for it. Older Engines still work as before.
+
 ## 0.5.0 — 2026-12-19
 
 - An event can now name people who know about it without taking part, such as an assistant who keeps someone's schedule, or be marked as known to everyone. Set this under **Also knows about it** in the event form. The model sees it in Coming up, such as "Security Assurance (Silvère; also known to Lise)", so those people can mention the event. Before, only the people taking part knew about a plan.
