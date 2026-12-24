@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.2 — 2026-12-24
+
+- Long outfits stay whole. Descriptions were cut at 300 characters, so pieces named near the end were lost. The limit is now 1200, and 160 for one piece.
+- An outfit sorted from a cut description, or one you edit on the card, is sorted again the next time it's worn.
+- One outfit can offer choices, such as "White shirt / Light blue shirt". The tracker picks one each time it goes on, and not the last one again.
+- Glasses and watches stay on through a change of clothes. The old outfit's tie doesn't.
+- When the story changes your persona into one of the card's **Forms**, or back, the card follows in that chat, swipes included. **Wardrobe** lists the forms with a **Change** button.
+- The tracker's model gets one line per saved outfit, so a big wardrobe costs far less. A new outfit is sorted into slots a turn later.
+- **Wear** no longer loses an unsorted outfit when accessories were worn.
+- The default **Max tokens** is now 1200. Older installs may still say 600.
+
 ## 0.3.1 — 2026-12-21
 
 - Fixes 0.3.0 never showing up in Marinara. The package asks to edit characters, and Marinara hides any package that does so without declaring a new enough Engine. It now declares one, so it needs Marinara Engine 2.5.3 or later. Card wardrobes still need 2.5.4.

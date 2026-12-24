@@ -4,13 +4,20 @@ import assert from "node:assert/strict";
 import {
   agentContext,
   applyAgentUpdates,
+  cardItemFields,
+  cardWardrobeView,
   composeOutfit,
   currentAnchor,
+  keepChoices,
   normalizeRows,
   normalizeWardrobe,
   parsePiece,
   promptBlock,
   resolveRows,
+  settleOutfit,
+  settleRows,
+  syncCardWardrobe,
+  wearInRows,
   wearOutfit,
   writeRows,
 } from "../packages/modern-persona-tracker/core.mjs";
@@ -283,6 +290,7 @@ function fakePersonaRuntime(items) {
   const chat = { id: "chat1", personaId: "ava", characterIds: ["mira1"], metadata: "{}" };
   const cards = new Map([["ava", structuredClone(items)]]);
   const picks = new Map();
+  const forms = new Map();
   const calls = [];
   let next = 0;
   let service = null;
@@ -294,11 +302,17 @@ function fakePersonaRuntime(items) {
       const list = cards.get(id) ?? [];
       const pick = picks.get(id);
       const outfit = pick ? list.find((item) => item.id === pick) : list.find((item) => item.default);
-      return { outfit: outfit ?? null, form: null, ...(outfit && !pick ? { outfitIsDefault: true } : {}) };
+      return { outfit: outfit ?? null, form: list.find((item) => item.id === forms.get(id)) ?? null, ...(outfit && !pick ? { outfitIsDefault: true } : {}) };
     },
-    async setActive(id, { outfitId }) {
-      calls.push(["setActive", id, outfitId]);
-      picks.set(id, outfitId);
+    async setActive(id, { outfitId, formId }) {
+      if (outfitId !== undefined) {
+        calls.push(["setActive", id, outfitId]);
+        picks.set(id, outfitId);
+      }
+      if (formId !== undefined) {
+        calls.push(["setForm", id, formId]);
+        forms.set(id, formId);
+      }
     },
     async addItem(id, item) {
       calls.push(["addItem", id, item.name]);
@@ -354,7 +368,7 @@ function fakePersonaRuntime(items) {
     await routes[`${method} ${path}`]({ params: { chatId: chat.id }, body }, reply);
     return { status, payload };
   };
-  return { context, documents, messages, cards, picks, calls, call, get service() { return service; }, get prompt() { return prompt; } };
+  return { context, documents, messages, cards, picks, forms, calls, call, get service() { return service; }, get prompt() { return prompt; } };
 }
 
 test("server: the persona card's wardrobe holds the saved outfits; the story and swipes switch it", async () => {
@@ -378,9 +392,11 @@ test("server: the persona card's wardrobe holds the saved outfits; the story and
   assert.equal(prepared.wardrobe.cardWears, "Jeans and tee");
   assert.match(prepared.previousOutfit, /Blue jeans/u, "the card's worn outfit fills an empty outfit");
 
-  const wearSuit = JSON.stringify({ wear: "Suit", outfit: { top: ["Charcoal suit jacket"], bottom: ["Charcoal suit trousers"] } });
-  await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: wearSuit } } });
-  assert.deepEqual(fake.calls.at(-1), ["setActive", "ava", "suit"]);
+  // The card changes at once; the outfit's text stands until the next turn sorts it.
+  for (const change of [{ wear: "Suit" }, { outfit: { top: ["Charcoal suit jacket"], bottom: ["Charcoal suit trousers"] } }]) {
+    await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: JSON.stringify(change) } } });
+    assert.deepEqual(fake.calls.at(-1), ["setActive", "ava", "suit"]);
+  }
   let panel = (await fake.call("GET", "/chats/:chatId/rows")).payload;
   const suit = panel.wardrobe.outfits.find((outfit) => outfit.name === "Suit");
   assert.equal(suit.worn, true);
@@ -403,4 +419,288 @@ test("server: the persona card's wardrobe holds the saved outfits; the story and
   const quiet = fake.calls.length;
   await fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: JSON.stringify({ wear: "Jeans and tee" }) } } });
   assert.equal(fake.calls.length, quiet);
+});
+
+const CELESTE =
+  "Celeste wears an opaque ivory blouse tucked in at the waist, the top two buttons undone and the sleeves folded back to mid-forearm. Her black pencil skirt is high-waisted, cut close over her hips, and ends at the knee, with a short slit at the back. Her sheer black stockings have lace tops that stay hidden under the hem, and her black block heels are low enough for cobblestones. Underneath she has on an ivory lace bra and matching panties, picked so nothing shows through the blouse.";
+
+test("a long persona outfit reaches the agent whole, and putting it on keeps its text", () => {
+  const item = { id: "work", name: "Work", kind: "outfit", description: CELESTE, summary: "", pictures: [], default: true };
+  const { wardrobe } = syncCardWardrobe({ outfits: [], pieces: [] }, [item], () => "w-work01");
+  const view = cardWardrobeView(wardrobe, [item], { outfit: item, form: null, outfitIsDefault: true });
+  const context = agentContext([], "Celeste", view);
+  assert.equal(context.previousOutfit, CELESTE);
+  const line = context.wardrobe.outfits.Work;
+  assert.ok(line.length <= 120 && CELESTE.startsWith(line.slice(0, -1)), "the list has one line per outfit");
+  const rows = normalizeRows([{ id: "outfit", slots: { top: { pieces: ["Tee"] }, accessories: { pieces: ["Glasses"] } } }]);
+  const row = wearInRows(rows, view.outfits[0]).find((entry) => entry.id === "outfit");
+  assert.equal(row.previous, `${CELESTE} Also: Glasses`);
+});
+
+test("a reply that sorts only one piece of a long outfit doesn't lose the rest", () => {
+  const start = normalizeRows([{ id: "outfit", slots: {}, previous: CELESTE }]);
+  const once = applyAgentUpdates(start, { outfit: { top: ["Ivory blouse [open]"] } });
+  const kept = once.rows.find((row) => row.id === "outfit");
+  assert.equal(kept.value, `${CELESTE} Now: Ivory blouse (open)`);
+  assert.equal(once.learned, null);
+  // It is asked once more, then the slots count.
+  const again = applyAgentUpdates(once.rows, { outfit: { top: ["Ivory blouse [open]"] } }).rows.find((row) => row.id === "outfit");
+  assert.equal(again.value, "Ivory blouse (open)");
+  // A text that names one thing is sorted at once.
+  const dress = normalizeRows([{ id: "outfit", slots: {}, previous: "A long red dress." }]);
+  assert.equal(applyAgentUpdates(dress, { outfit: { top: ["Long red dress"] } }).rows.find((row) => row.id === "outfit").value, "Long red dress");
+});
+
+test("wearing an outfit by its line fills in its own pieces, and keeps what the story left behind", () => {
+  const wardrobe = normalizeWardrobe({ outfits: [{ id: "w-gym001", name: "Gym", slots: { top: ["Grey sports bra"], bottom: ["Black leggings"], footwear: ["White trainers"] } }] });
+  const rows = normalizeRows([{ id: "outfit", slots: { outerwear: { pieces: ["Denim jacket"] }, top: { pieces: ["Tee"] }, footwear: { pieces: ["Brown boots"] } } }]);
+  const wear = (outfit) => applyAgentUpdates(rows, { wear: "Gym", outfit }, wardrobe).rows.find((row) => row.id === "outfit").value;
+  assert.equal(wear({}), "Grey sports bra; Black leggings; White trainers");
+  assert.equal(wear({ footwear: ["Brown boots [off: by the door]"] }), "Grey sports bra; Black leggings; White trainers. Off: Brown boots (by the door)");
+  assert.equal(wear({ top: ["Sports bra"], bottom: ["Leggings"] }), "Grey sports bra; Black leggings; White trainers", "a vaguer name doesn't replace the piece");
+  assert.equal(wear({ outerwear: ["Denim jacket"] }), "Denim jacket; Grey sports bra; Black leggings; White trainers", "kept on over it");
+  assert.equal(wear({ footwear: ["Red running shoes"] }), "Grey sports bra; Black leggings; Red running shoes", "a different piece wins");
+});
+
+test("wearing an outfit nobody sorted yet: its text goes on, then its pieces are saved only when they are its own", () => {
+  const item = { id: "gym", name: "Gym", kind: "outfit", description: "Grey sports bra, black leggings and white trainers.", summary: "Gym clothes", pictures: [] };
+  const { wardrobe: synced } = syncCardWardrobe({ outfits: [], pieces: [] }, [item], () => "w-gym001");
+  const wardrobe = cardWardrobeView(synced, [item], { outfit: null, form: null });
+  const rows = normalizeRows([{ id: "outfit", slots: { outerwear: { pieces: ["Denim jacket"] }, top: { pieces: ["Tee"] }, footwear: { pieces: ["Brown boots"] } } }]);
+  const put = applyAgentUpdates(rows, { wear: "Gym", outfit: { top: ["Sports bra"], outerwear: ["Denim jacket"], footwear: ["Brown boots [off: by the door]"] } }, wardrobe);
+  assert.equal(put.rows.find((row) => row.id === "outfit").value, `${item.description} Also: Denim jacket. Off: Brown boots (by the door)`);
+  assert.equal(put.learned, null, "nothing to save before it is sorted");
+
+  const slots = { outerwear: ["Denim jacket"], top: ["Grey sports bra"], bottom: ["Black leggings"], footwear: ["White trainers", "Brown boots [off: by the door]"] };
+  const sorted = applyAgentUpdates(put.rows, { outfit: slots }, wardrobe);
+  assert.equal(sorted.rows.find((row) => row.id === "outfit").value, "Denim jacket; Grey sports bra; Black leggings; White trainers. Off: Brown boots (by the door)");
+  assert.equal(sorted.learned.outfitId, "w-gym001");
+  assert.deepEqual(Object.values(sorted.learned.slots).flat().map((piece) => piece.item), ["Grey sports bra", "Black leggings", "White trainers"]);
+
+  // She stepped out of the shower on that same turn: a towel isn't part of the gym clothes.
+  assert.equal(applyAgentUpdates(put.rows, { outfit: { top: ["Towel"], bottom: ["Black leggings [off: on the floor]"] } }, wardrobe).learned, null);
+});
+
+test("server: the story changes the persona's form, and swipes put it back", async () => {
+  const fake = fakePersonaRuntime([
+    { id: "jeans", name: "Jeans", kind: "outfit", description: "Blue jeans.", summary: "", pictures: [], default: true },
+    { id: "wolf", name: "Wolf", kind: "form", description: "A grey wolf.", summary: "Grey wolf", pictures: [] },
+  ]);
+  await activatePersona(fake.context);
+  const agent = { type: "modern-persona-tracker" };
+  const input = { chatId: "chat1", chatMode: "roleplay", persona: { name: "Ava" } };
+  const turn = (change) => fake.service.finalizeResult({ agent, context: input, result: { success: true, data: { text: JSON.stringify(change) } } });
+  const nextPrompt = () => fake.prompt({ chatId: "chat1", mode: "roleplay", chatMeta: { enableAgents: true, activeAgentIds: ["modern-persona-tracker"] } });
+  const forms = () => fake.calls.filter(([name]) => name === "setForm").map(([, , id]) => id);
+
+  await turn({});
+  fake.messages.push({ id: "u2", role: "user", activeSwipeIndex: 0, content: "I turn." }, { id: "a2", role: "assistant", activeSwipeIndex: 0, content: "A wolf." });
+  await turn({ form: "Wolf" });
+  assert.deepEqual(forms(), ["wolf"]);
+  assert.equal((await fake.service.prepareContext({ agent, context: input })).wardrobe.currentForm, "Wolf");
+  fake.messages[3].activeSwipeIndex = 1;
+  await nextPrompt();
+  assert.deepEqual(forms(), ["wolf", null]);
+  await turn({ activity: "Still human" });
+  fake.messages[3].activeSwipeIndex = 0;
+  await nextPrompt();
+  assert.deepEqual(forms(), ["wolf", null, "wolf"]);
+
+  // An outfit change keeps the noted form, and the panel changes forms too.
+  await turn({ wear: "Jeans", form: null });
+  assert.deepEqual(forms(), ["wolf", null, "wolf", null]);
+  const changed = await fake.call("POST", "/chats/:chatId/form", { formId: "wolf" });
+  assert.equal(changed.payload.wardrobe.formId, "wolf");
+  assert.equal((await fake.call("POST", "/chats/:chatId/form", { formId: "bear" })).status, 404);
+
+  await fake.call("PUT", "/chats/:chatId/settings", { followCardOutfit: false });
+  const quiet = fake.calls.length;
+  await turn({ form: null });
+  assert.equal(fake.calls.length, quiet);
+});
+
+test("saved pieces go stale when the card's text changes, or when a long one was sorted from a cut text", () => {
+  const item = { id: "work", name: "Work", kind: "outfit", description: "Ivory blouse and a black skirt.", summary: "", pictures: [] };
+  const sync = (outfit, entry) => syncCardWardrobe({ outfits: [outfit], pieces: [] }, [entry], () => "w-new001").wardrobe.outfits[0];
+  const old = { id: "w-work01", name: "Work", slots: { top: ["Ivory blouse"] }, cardItemId: "work" };
+  const kept = sync(old, item);
+  assert.equal(kept.slots.top[0].item, "Ivory blouse", "a short one from before is kept");
+  assert.deepEqual(sync(kept, item), kept, "and stays");
+  assert.deepEqual(sync(kept, { ...item, description: "A red dress." }).slots, {}, "edited on the card: sort it again");
+  assert.deepEqual(sync(old, { ...item, description: CELESTE }).slots, {}, "sorted from a cut description: sort it again");
+  const long = { ...old, slots: { top: ["Opaque ivory blouse, ".repeat(6)], bottom: ["Black pencil skirt, ".repeat(7)], footwear: ["Black block heels, ".repeat(7)] } };
+  const own = cardItemFields(normalizeWardrobe({ outfits: [long] }).outfits[0]).description;
+  assert.ok(own.length > 300);
+  assert.equal(sync(long, { ...item, description: own }).slots.top.length, 1, "text the tracker wrote matches its pieces");
+});
+
+const SUIT = { id: "w-work01", name: "Work", slots: { outerwear: ["Charcoal suit jacket"], top: ["White shirt / Light blue shirt"], bottom: ["Charcoal suit trousers"], footwear: ["Black oxfords"], accessories: ["Burgundy tie / Navy tie / No tie"] } };
+const GYM = { id: "w-gym001", name: "Gym", slots: { top: ["Grey T-shirt"], bottom: ["Black shorts"], footwear: ["Trainers"] } };
+const worn = (rows) => rows.find((row) => row.id === "outfit").value;
+const first = () => 0;
+const last = () => 0.999;
+const dress = (rows, updates, wardrobe, random) => applyAgentUpdates(rows, updates, wardrobe, random);
+const noted = (wardrobe, { learned }) => normalizeWardrobe({ ...wardrobe, outfits: wardrobe.outfits.map((entry) => (entry.id === learned?.outfitId ? { ...entry, ...learned, id: entry.id } : entry)) });
+
+test("an outfit with choices picks one of each, keeps it while worn, and picks another next time", () => {
+  let wardrobe = normalizeWardrobe({ outfits: [SUIT, GYM] });
+  let result = dress(normalizeRows([{ id: "outfit", slots: { accessories: { pieces: ["Glasses"] } } }]), { wear: "Work" }, wardrobe, first);
+  assert.equal(worn(result.rows), "Charcoal suit jacket; White shirt; Charcoal suit trousers; Black oxfords; Burgundy tie; Glasses");
+  assert.deepEqual(result.learned.picked, ["White shirt", "Burgundy tie"]);
+  wardrobe = noted(wardrobe, result);
+  assert.deepEqual(wardrobe.outfits[0].picked, ["White shirt", "Burgundy tie"]);
+  assert.equal(wardrobe.outfits[0].slots.top[0].item, "White shirt / Light blue shirt", "the outfit keeps its options");
+
+  // Already on: naming it again changes nothing.
+  result = dress(result.rows, { wear: "Work" }, wardrobe, last);
+  assert.match(worn(result.rows), /; White shirt; .*Burgundy tie/u);
+
+  // Off to the gym: the tie belongs to the suit and goes, the glasses stay.
+  result = dress(result.rows, { wear: "Gym" }, wardrobe, first);
+  assert.equal(worn(result.rows), "Grey T-shirt; Black shorts; Trainers; Glasses");
+  result = dress(result.rows, { wear: "Work" }, wardrobe, first);
+  assert.equal(worn(result.rows), "Charcoal suit jacket; Light blue shirt; Charcoal suit trousers; Black oxfords; Navy tie; Glasses", "not the last pick");
+});
+
+test("the story decides a choice it names, and 'No tie' means no tie", () => {
+  const wardrobe = normalizeWardrobe({ outfits: [SUIT, GYM] });
+  const named = dress([], { wear: "Work", outfit: { top: ["Light blue shirt"], accessories: ["Navy silk tie"] } }, wardrobe, first);
+  assert.match(worn(named.rows), /; Light blue shirt; .*; Navy (?:silk )?tie$/u);
+  const bare = dress([], { wear: "Work" }, wardrobe, last);
+  assert.equal(worn(bare.rows), "Charcoal suit jacket; Light blue shirt; Charcoal suit trousers; Black oxfords");
+  assert.deepEqual(bare.learned.picked, ["Light blue shirt", "No tie"]);
+  // Named again while it is on: still no tie.
+  assert.equal(worn(dress(bare.rows, { wear: "Work" }, noted(wardrobe, bare), first).rows), worn(bare.rows));
+});
+
+test("pressing Wear again takes another pick and doesn't stack ties", () => {
+  const wardrobe = normalizeWardrobe({ outfits: [{ ...SUIT, picked: ["White shirt", "Burgundy tie"] }, GYM] });
+  const rows = dress([], { wear: "Work", outfit: { top: ["White shirt"], accessories: ["Burgundy tie"] } }, wardrobe, first).rows;
+  const slots = rows.find((row) => row.id === "outfit").slots;
+  const settled = settleOutfit(wardrobe.outfits[0], slots, { again: true, random: first });
+  assert.deepEqual(settled.picked, ["Light blue shirt", "Navy tie"]);
+  assert.equal(worn(wearInRows(rows, settled.outfit, wardrobe)), "Charcoal suit jacket; Light blue shirt; Charcoal suit trousers; Black oxfords; Navy tie");
+});
+
+test("options in a card's text become a choice; a first pick is never saved in their place", () => {
+  const item = { id: "suit", name: "Work", kind: "outfit", description: "Charcoal suit with a white or light blue shirt, black oxfords, and one of three ties: burgundy, navy or forest green.", summary: "Charcoal suit", pictures: [] };
+  const { wardrobe: synced } = syncCardWardrobe({ outfits: [], pieces: [] }, [item], () => "w-work01");
+  const wardrobe = cardWardrobeView(synced, [item], { outfit: null, form: null });
+  const put = dress([], { wear: "Work" }, wardrobe, first);
+  assert.equal(worn(put.rows), item.description);
+  const suit = { outerwear: ["Charcoal suit jacket"], bottom: ["Charcoal suit trousers"], footwear: ["Black oxfords"] };
+  const sorted = dress(put.rows, { outfit: { ...suit, top: ["White shirt / Light blue shirt"], accessories: ["Burgundy tie / Navy tie / Forest green tie"] } }, wardrobe, last);
+  assert.equal(worn(sorted.rows), "Charcoal suit jacket; Light blue shirt; Charcoal suit trousers; Black oxfords; Forest green tie");
+  assert.equal(sorted.learned.slots.top[0].item, "White shirt / Light blue shirt");
+  assert.deepEqual(sorted.learned.picked, ["Light blue shirt", "Forest green tie"]);
+  // The model wrote one shirt and one tie: they are worn, but not saved as the outfit.
+  const flat = dress(put.rows, { outfit: { ...suit, top: ["White shirt"], accessories: ["Navy tie"] } }, wardrobe, first);
+  assert.match(worn(flat.rows), /White shirt.*Navy tie/u);
+  assert.equal(flat.learned, null);
+  // "either side" and "or so" are not choices.
+  const plain = { ...item, description: "A black skirt with a slit on either side, an inch or so above the knee, and a white blouse." };
+  const other = cardWardrobeView(syncCardWardrobe({ outfits: [], pieces: [] }, [plain], () => "w-work01").wardrobe, [plain], { outfit: null, form: null });
+  const skirt = dress(dress([], { wear: "Work" }, other, first).rows, { outfit: { top: ["White blouse"], bottom: ["Black skirt"] } }, other, first);
+  assert.deepEqual(Object.keys(skirt.learned.slots), ["top", "bottom"]);
+});
+
+test("saving what is worn over an outfit keeps its choices, unless the author wrote new ones", () => {
+  const { outfits } = normalizeWardrobe({ outfits: [{ ...SUIT, picked: ["White shirt", "No tie"] }] });
+  const items = (slots) => Object.fromEntries(Object.entries(normalizeWardrobe({ outfits: [{ ...SUIT, slots }] }).outfits[0].slots).map(([id, pieces]) => [id, pieces.map((piece) => piece.item)]));
+  const kept = items(keepChoices(outfits[0], { top: [{ item: "White shirt" }], footwear: [{ item: "Brown brogues" }] }));
+  assert.deepEqual(kept, { top: ["White shirt / Light blue shirt"], footwear: ["Brown brogues"], accessories: ["Burgundy tie / Navy tie / No tie"] });
+  const rewritten = items(keepChoices(outfits[0], { top: [{ item: "White shirt / Black shirt" }], accessories: [{ item: "Red scarf" }, { item: "Navy tie / Green tie" }] }));
+  assert.deepEqual(rewritten, { top: ["White shirt / Black shirt"], accessories: ["Red scarf", "Navy tie / Green tie"] });
+});
+
+test("a choice typed into what is worn is settled for the main model; a slash without spaces is one piece", () => {
+  const rows = normalizeRows([{ id: "outfit", slots: { top: { pieces: ["White shirt / Light blue shirt"], locked: true }, accessories: { pieces: ["Black/white scarf"] } } }]);
+  const settled = settleRows(rows, last);
+  assert.equal(worn(settled), "Light blue shirt; Black/white scarf");
+  assert.equal(settled.find((row) => row.id === "outfit").slots.top.locked, true);
+  assert.equal(settleRows(settled, first), settled, "settled once, then left alone");
+});
+
+test("server: a card outfit with choices keeps them through the story, Wear and a save from the panel", async () => {
+  const items = [
+    { id: "suit", name: "Work", kind: "outfit", description: "Charcoal suit with a white or light blue shirt and a burgundy or navy tie.", summary: "Charcoal suit", pictures: [] },
+    { id: "gym", name: "Gym", kind: "outfit", description: "Grey T-shirt and black shorts.", summary: "", pictures: [], default: true },
+  ];
+  const fake = fakePersonaRuntime(items);
+  await activatePersona(fake.context);
+  const input = { chatId: "chat1", chatMode: "roleplay", persona: { name: "Ava" } };
+  const finalize = (change) => fake.service.finalizeResult({ agent: { type: "modern-persona-tracker" }, context: input, result: { success: true, data: { text: JSON.stringify(change) } } });
+  const outfitRow = (payload) => payload.rows.find((row) => row.id === "outfit");
+  const saved = (payload, name) => payload.wardrobe.outfits.find((outfit) => outfit.name === name);
+  const state = async () => (await fake.call("GET", "/chats/:chatId/rows")).payload;
+  const block = async () => (await fake.prompt({ chatId: "chat1", mode: "roleplay", chatMeta: { enableAgents: true, activeAgentIds: ["modern-persona-tracker"] } })) ?? "";
+  const other = (item) => ({ "White shirt": "Light blue shirt", "Light blue shirt": "White shirt", "Burgundy tie": "Navy tie", "Navy tie": "Burgundy tie" })[item];
+  const picks = (payload) => [outfitRow(payload).slots.top.pieces, outfitRow(payload).slots.accessories.pieces].map((pieces) => (assert.equal(pieces.length, 1), pieces[0].item));
+
+  await finalize({ outfit: { top: ["Grey T-shirt"], bottom: ["Black shorts"] } });
+  await finalize({ wear: "Work" });
+  await finalize({ outfit: { outerwear: ["Charcoal suit jacket"], top: ["White shirt / Light blue shirt"], bottom: ["Charcoal suit trousers"], accessories: ["Burgundy tie / Navy tie"] } });
+  let panel = await state();
+  const day1 = picks(panel);
+  assert.ok(day1.every((item) => other(item)), `one of each: ${day1}`);
+  assert.equal(saved(panel, "Work").slots.top[0].item, "White shirt / Light blue shirt", "the outfit keeps its options");
+  const text = await block();
+  for (const item of day1) assert.ok(text.includes(item) && !text.includes(other(item)), "the main model reads the pick, not the options");
+
+  // Changed, then dressed for work again: the other shirt and tie, at once.
+  await finalize({ wear: "Gym" });
+  assert.doesNotMatch(outfitRow(await state()).value, /tie/u);
+  await finalize({ wear: "Work" });
+  const day2 = picks(await state());
+  assert.deepEqual(day2, day1.map(other));
+
+  // Wear in the panel asks for another pick.
+  const again = await fake.call("POST", "/chats/:chatId/wear", { outfitId: saved(panel, "Work").id });
+  assert.equal(again.status, 200);
+  assert.deepEqual(picks(again.payload), day1);
+
+  // Saving what is worn over the outfit keeps the options, on the card too.
+  const wardrobe = again.payload.wardrobe;
+  const work = wardrobe.outfits.find((outfit) => outfit.name === "Work");
+  work.slots = { ...work.slots, top: [{ item: day1[0] }], footwear: [{ item: "Black oxfords" }] };
+  const put = await fake.call("PUT", "/chats/:chatId/wardrobe", { wardrobe });
+  assert.equal(put.status, 200);
+  assert.equal(saved(put.payload, "Work").slots.top[0].item, "White shirt / Light blue shirt");
+  assert.equal(saved(put.payload, "Work").slots.footwear[0].item, "Black oxfords");
+  assert.match(fake.calls.filter((entry) => entry[0] === "updateItem").at(-1)[3].description, /White shirt \/ Light blue shirt/u);
+
+  // A choice typed into what is worn is settled before the main model reads it, once.
+  const rows = put.payload.rows;
+  rows.find((row) => row.id === "outfit").slots.accessories = { pieces: ["Grey fedora / Brown trilby"] };
+  assert.equal((await fake.call("PUT", "/chats/:chatId/rows", { rows })).status, 200);
+  const hat = (value) => ["Grey fedora", "Brown trilby"].filter((item) => value.includes(item));
+  const hats = [hat(await block()), hat(await block()), hat(outfitRow(await state()).value)];
+  assert.equal(hats[0].length, 1);
+  assert.deepEqual(hats, [hats[0], hats[0], hats[0]]);
+});
+
+test("pieces that share a colour and fabric but not the garment are never taken for each other", () => {
+  const wardrobe = normalizeWardrobe({ outfits: [
+    { id: "w-winter1", name: "Winter", slots: { outerwear: ["Black wool coat"], accessories: ["Black leather belt", "Black leather gloves / Brown wool gloves"] } },
+    { id: "w-office1", name: "Office", slots: { top: ["White cotton shirt"], accessories: ["Black leather belt", "Navy tie"] } },
+    { id: "w-dinner1", name: "Dinner", slots: { top: ["Long red silk dress"], footwear: ["Black heels"] } },
+  ] });
+  assert.equal(worn(dress([], { wear: "Winter" }, wardrobe, first).rows), "Black wool coat; Black leather belt; Black leather gloves");
+  assert.equal(worn(dress([], { wear: "Winter" }, wardrobe, last).rows), "Black wool coat; Black leather belt; Brown wool gloves");
+  // Named along with the outfit: gloves join the belt, another tie takes the tie's place.
+  const office = (accessories) => dress([], { wear: "Office", outfit: accessories ? { accessories } : {} }, wardrobe, first).rows;
+  assert.equal(worn(office(["Black leather gloves"])), "White cotton shirt; Black leather belt; Navy tie; Black leather gloves");
+  assert.equal(worn(office(["Red bow tie"])), "White cotton shirt; Black leather belt; Red bow tie");
+  assert.equal(worn(office(["Leather belt"])), "White cotton shirt; Black leather belt; Navy tie", "a vaguer name adds nothing");
+  // Changing: the belt and tie go with the outfit, the watch stays.
+  const watch = dress(office(), { outfit: { accessories: ["Black leather belt", "Navy tie", "Black leather watch"] } }, wardrobe, first).rows;
+  assert.equal(worn(dress(watch, { wear: "Dinner" }, wardrobe, first).rows), "Long red silk dress; Black heels; Black leather watch");
+  // Two suits that differ only in the tie: the one that was on takes its own tie along.
+  const suit = { outerwear: ["Charcoal suit jacket"], top: ["White shirt"], bottom: ["Charcoal suit trousers"], footwear: ["Black oxfords"] };
+  const suits = normalizeWardrobe({ outfits: [
+    { id: "w-suit001", name: "Suit 1", slots: { ...suit, accessories: ["Navy tie"] } },
+    { id: "w-suit002", name: "Suit 2", slots: { ...suit, accessories: ["Burgundy tie"] } },
+    GYM,
+  ] });
+  assert.equal(worn(dress(dress([], { wear: "Suit 2" }, suits, first).rows, { wear: "Gym" }, suits, first).rows), "Grey T-shirt; Black shorts; Trainers");
 });

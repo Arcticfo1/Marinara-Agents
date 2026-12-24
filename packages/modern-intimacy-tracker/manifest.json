@@ -10,7 +10,7 @@
   },
   "id": "modern-intimacy-tracker",
   "name": "Modern Intimacy Tracker",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "description": "Keeps intimate-scene continuity for your persona and the characters: position, clothing out of place, arousal and fatigue as stages, release and refractory, supplies and when they were last intimate. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
   "engine": {
     "min": "2.5.0",
@@ -43,13 +43,13 @@
     },
     {
       "path": "core.mjs",
-      "sha256": "4de875080966bcd1639832296e247b96d1e835ad609a824df53d4366edbb3e8a",
-      "bytes": 85938
+      "sha256": "4793eb0cfff981770f32ac877768d45f8bdebb85075c5821a3ea4836f295059b",
+      "bytes": 87165
     },
     {
       "path": "client.js",
-      "sha256": "d5943d616a65be7897ff6cfa3212d27fa3feb4377c31ae1b33ba6de9eaf73b75",
-      "bytes": 82893
+      "sha256": "fdda82e215b8590130119b4059b75e218d7fe5766984025e7f24406da89a8f17",
+      "bytes": 83106
     }
   ],
   "permissions": [

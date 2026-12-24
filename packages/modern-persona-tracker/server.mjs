@@ -21,7 +21,10 @@ import {
   resolveRows,
   seedPreviousOutfit,
   syncCardWardrobe,
+  settleOutfit,
+  settleRows,
   wearInRows,
+  withChoices,
   withAgentRows,
   writeRows,
 } from "./core.mjs";
@@ -244,13 +247,14 @@ function createRepository(runtime) {
     return { ...cardWardrobeView(wardrobe, items, active), wornItemId: active?.outfit?.id ?? null };
   }
 
-  async function pickCardOutfit(chatId, personaId, itemId) {
+  /** Change what the persona card has on in this chat: "outfitId" is an outfit, "formId" a form or null for the usual self. */
+  async function changeCard(chatId, personaId, change) {
     if (!host || typeof host.setActive !== "function") return false;
     try {
-      await host.setActive(personaId, { chatId, outfitId: itemId });
+      await host.setActive(personaId, { chatId, ...change });
       return true;
     } catch (error) {
-      runtime.logger?.warn?.(error, "Modern Persona Tracker could not change the card outfit of %s", personaId);
+      runtime.logger?.warn?.(error, "Modern Persona Tracker could not change the card wardrobe of %s", personaId);
       return false;
     }
   }
@@ -259,8 +263,11 @@ function createRepository(runtime) {
     if (!learned) return;
     const { wardrobe, revision } = await readWardrobe(personaId);
     const outfit = wardrobe?.outfits.find((entry) => entry.id === learned.outfitId);
-    if (!outfit || hasRecipe(outfit)) return;
-    const next = normalizeWardrobe({ ...wardrobe, outfits: wardrobe.outfits.map((entry) => (entry.id === learned.outfitId ? { ...entry, slots: learned.slots } : entry)) });
+    if (!outfit) return;
+    const { from, slots, picked } = learned;
+    const change = { ...(slots && !hasRecipe(outfit) ? { from, slots } : {}), ...(picked ? { picked } : {}) };
+    const next = normalizeWardrobe({ ...wardrobe, outfits: wardrobe.outfits.map((entry) => (entry.id === learned.outfitId ? { ...entry, ...change } : entry)) });
+    if (JSON.stringify(next) === JSON.stringify(wardrobe)) return;
     await saveWardrobeDocument(personaId, next, revision).catch((error) => {
       runtime.logger?.warn?.(error, "Modern Persona Tracker could not save the pieces of %s", outfit.name);
     });
@@ -315,6 +322,7 @@ function createRepository(runtime) {
       throw new PersonaStateError("This chat has no persona, so there is no wardrobe to save.", { code: "no_persona" });
     }
     const synced = await syncWardrobe(personaId);
+    wardrobe.outfits = withChoices(synced.wardrobe, wardrobe.outfits);
     const next = synced.items ? await writeCardOutfits(personaId, synced.wardrobe, wardrobe) : wardrobe;
     await saveWardrobeDocument(personaId, next, synced.revision);
     await syncWardrobe(personaId);
@@ -389,23 +397,44 @@ function createRepository(runtime) {
   }
 
   /**
-   * After a swipe or an edit the newest reply may go with another card outfit than the one this tracker last put on.
-   * Put it back, unless someone changed the card's outfit by hand since.
+   * After a swipe or an edit the newest reply may go with another card outfit or form than the one this tracker last
+   * set. Put that reply's back, unless someone changed the card by hand since.
    */
   async function followSwipes(snap) {
     if (!host || typeof host.setActive !== "function" || !snap.settings.followCardOutfit) return;
     const last = cardPickOf(snap.stored.data?.cardPick);
     const personaId = snap.chat.personaId;
-    if (!last || last.personaId !== personaId || !snap.resolved.worn || snap.resolved.worn === last.itemId) return;
+    if (!last || last.personaId !== personaId) return;
+    const { worn, form } = snap.resolved;
+    const outfitMoved = worn && last.itemId && worn !== last.itemId;
+    const formMoved = form !== undefined && last.formId !== undefined && form !== last.formId;
+    if (!outfitMoved && !formMoved) return;
     const active = await host.active(personaId, { chatId: snap.chat.id }).catch(() => null);
-    if (active?.outfit?.id !== last.itemId) return;
-    if (await pickCardOutfit(snap.chat.id, personaId, snap.resolved.worn)) await rememberCardPick(snap.chat.id, personaId, snap.resolved.worn);
+    if (!active) return;
+    const change = {};
+    if (outfitMoved && active.outfit?.id === last.itemId) change.outfitId = worn;
+    if (formMoved && (active.form?.id ?? "") === last.formId) change.formId = form || null;
+    if (Object.keys(change).length && (await changeCard(snap.chat.id, personaId, change))) await rememberCardPick(snap.chat.id, personaId, change);
   }
 
-  async function rememberCardPick(chatId, personaId, itemId) {
+  /** The chat document with this tracker's change to the persona card noted, so a swipe can put it back. */
+  function withCardPick(data, personaId, change) {
+    const last = cardPickOf(data?.cardPick);
+    return {
+      ...data,
+      cardPick: {
+        ...(last?.personaId === personaId ? last : {}),
+        personaId,
+        ...(change.outfitId ? { itemId: change.outfitId } : {}),
+        ...(change.formId !== undefined ? { formId: change.formId ?? "" } : {}),
+      },
+    };
+  }
+
+  async function rememberCardPick(chatId, personaId, change) {
     await persistence.withChatLock(chatId, async () => {
       const stored = await readDocument(chatId);
-      await saveDocument(chatId, { ...stored.data, cardPick: { personaId, itemId } }, stored.revision);
+      await saveDocument(chatId, withCardPick(stored.data, personaId, change), stored.revision);
     });
   }
 
@@ -417,12 +446,33 @@ function createRepository(runtime) {
       const wardrobe = await viewWardrobe(chat.personaId, chat.id);
       const outfit = findOutfit(wardrobe, typeof input?.outfitId === "string" ? input.outfitId : "");
       if (!outfit) throw new PersonaStateError("That saved outfit no longer exists.", { code: "outfit_not_found", statusCode: 404 });
-      const rows = wearInRows(resolved.rows, outfit);
-      let data = writeRows(stored.data, anchor, rows, messages, undefined, outfit.cardItemId || resolved.worn);
-      if (outfit.cardItemId && (await pickCardOutfit(validChatId, chat.personaId, outfit.cardItemId))) {
-        data = { ...data, cardPick: { personaId: chat.personaId, itemId: outfit.cardItemId } };
-      }
+      const slots = withAgentRows(resolved.rows).find((row) => row.id === "outfit").slots;
+      const settled = settleOutfit(outfit, slots, { again: true });
+      const rows = wearInRows(resolved.rows, settled.outfit, wardrobe);
+      let data = writeRows(stored.data, anchor, rows, messages, undefined, { worn: outfit.cardItemId || resolved.worn, form: resolved.form });
+      const change = { outfitId: outfit.cardItemId };
+      if (outfit.cardItemId && (await changeCard(validChatId, chat.personaId, change))) data = withCardPick(data, chat.personaId, change);
       await saveDocument(validChatId, data, stored.revision);
+      if (settled.picked.length) await learnRecipe(chat.personaId, { outfitId: outfit.id, picked: settled.picked });
+      return panel(validChatId);
+    });
+  }
+
+  /** Change the persona into one of the card's forms, or back to their usual self, on the current reply. */
+  async function changeForm(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const formId = input?.formId || null;
+    return persistence.withChatLock(validChatId, async () => {
+      const { chat, messages, stored, resolved, anchor } = await snapshot(validChatId);
+      const wardrobe = await viewWardrobe(chat.personaId, chat.id);
+      if (formId !== null && !wardrobe?.forms?.some((form) => form.id === formId)) {
+        throw new PersonaStateError("That form is no longer on the card.", { code: "form_not_found", statusCode: 404 });
+      }
+      if (!wardrobe || !(await changeCard(validChatId, chat.personaId, { formId }))) {
+        throw new PersonaStateError("Marinara didn't let the tracker change the form. Check that the package may change chats.", { code: "card_wardrobe_denied", statusCode: 403 });
+      }
+      const data = writeRows(stored.data, anchor, resolved.rows, messages, undefined, { worn: resolved.worn, form: formId ?? "" });
+      await saveDocument(validChatId, withCardPick(data, chat.personaId, { formId }), stored.revision);
       return panel(validChatId);
     });
   }
@@ -433,7 +483,7 @@ function createRepository(runtime) {
     const rows = normalizeRows(input?.rows);
     return persistence.withChatLock(validChatId, async () => {
       const { messages, stored, anchor, resolved } = await snapshot(validChatId);
-      await saveDocument(validChatId, writeRows(stored.data, anchor, rows, messages, undefined, resolved.worn), stored.revision);
+      await saveDocument(validChatId, writeRows(stored.data, anchor, rows, messages, undefined, { worn: resolved.worn, form: resolved.form }), stored.revision);
       return panel(validChatId);
     });
   }
@@ -448,22 +498,44 @@ function createRepository(runtime) {
       const rows = seedPreviousOutfit(applied.rows, wardrobe?.wornText);
       const changed = applied.changed + (rows === applied.rows ? 0 : 1);
       const worn = applied.wore?.cardItemId || resolved.worn;
-      if (changed > 0 || resolved.anchor !== anchor || worn !== resolved.worn) {
+      // The card's form in this chat is what the reply starts from, a change made by hand in Chat Settings included.
+      const onCard = wardrobe?.forms?.length && wardrobe.formId !== undefined ? wardrobe.formId : resolved.form;
+      const form = settings.followCardOutfit ? applied.form ?? onCard : onCard;
+      if (changed > 0 || resolved.anchor !== anchor || worn !== resolved.worn || form !== resolved.form) {
         // Saving on the new reply even without changes pins this swipe to the rows it was written with.
-        await saveDocument(chatId, writeRows(stored.data, anchor, rows, messages, undefined, worn), stored.revision);
+        await saveDocument(chatId, writeRows(stored.data, anchor, rows, messages, undefined, { worn, form }), stored.revision);
       }
-      return { chat, settings, wardrobe, applied, worn, before: resolved.worn, result: { changed, skippedLocked: applied.skippedLocked, anchor } };
+      return { chat, settings, wardrobe, applied, worn, form, before: resolved.worn, result: { changed: changed + (form === onCard ? 0 : 1), skippedLocked: applied.skippedLocked, anchor } };
     });
-    const { chat, settings, wardrobe, applied, worn, before } = outcome;
-    // The story put a saved outfit on: the persona card wears it too, so pictures and the avatar follow.
-    if (settings.followCardOutfit && worn && worn !== before && wardrobe?.wornItemId !== worn && (await pickCardOutfit(chatId, chat.personaId, worn))) {
-      await rememberCardPick(chatId, chat.personaId, worn).catch((error) => runtime.logger?.warn?.(error, "Modern Persona Tracker could not note the card outfit"));
+    const { chat, settings, wardrobe, applied, worn, form, before } = outcome;
+    // The story put a saved outfit on or changed their form: the persona card follows, and with it pictures.
+    const change = {};
+    if (worn && worn !== before && wardrobe?.wornItemId !== worn) change.outfitId = worn;
+    if (wardrobe?.forms?.length && wardrobe.formId !== undefined && form !== undefined && form !== wardrobe.formId) change.formId = form || null;
+    if (settings.followCardOutfit && Object.keys(change).length && (await changeCard(chatId, chat.personaId, change))) {
+      await rememberCardPick(chatId, chat.personaId, change).catch((error) => runtime.logger?.warn?.(error, "Modern Persona Tracker could not note the card change"));
     }
     if (applied.learned) await learnRecipe(chat.personaId, applied.learned);
     return outcome.result;
   }
 
-  return { snapshot, panel, replaceRows, replaceWardrobe, replaceSettings, wear, readWardrobe, viewWardrobe, applyAgentResult, personaName, picture, followSwipes };
+  /** A choice the author typed into the outfit is settled before the main model reads it, and stays settled. */
+  async function settleTyped(snap) {
+    const settled = settleRows(snap.resolved.rows);
+    if (settled === snap.resolved.rows) return snap;
+    return persistence.withChatLock(snap.chat.id, async () => {
+      const fresh = await snapshot(snap.chat.id);
+      const { resolved } = fresh;
+      const rows = settleRows(resolved.rows);
+      if (rows !== resolved.rows) await saveDocument(snap.chat.id, writeRows(fresh.stored.data, resolved.anchor ?? fresh.anchor, rows, fresh.messages, undefined, { worn: resolved.worn, form: resolved.form }), fresh.stored.revision);
+      return { ...fresh, resolved: { ...resolved, rows } };
+    }).catch((error) => {
+      runtime.logger?.warn?.(error, "Modern Persona Tracker could not save a choice of clothes");
+      return { ...snap, resolved: { ...snap.resolved, rows: settled } };
+    });
+  }
+
+  return { snapshot, settleTyped, panel, replaceRows, replaceWardrobe, replaceSettings, wear, changeForm, readWardrobe, viewWardrobe, applyAgentResult, personaName, picture, followSwipes };
 }
 
 function consumedResult(result, diagnostics) {
@@ -510,7 +582,7 @@ function createAgentRuntime(repository, runtime) {
 function createPromptContributor(repository) {
   return async (request) => {
     if (request?.mode !== "roleplay" || !isActiveFor(parseMetadata(request.chatMeta))) return null;
-    const snap = await repository.snapshot(request.chatId);
+    const snap = await repository.settleTyped(await repository.snapshot(request.chatId));
     const { chat, resolved } = snap;
     await repository.followSwipes(snap).catch(() => {});
     if (resolved.rows.length === 0) return null;
@@ -572,6 +644,13 @@ export async function activate(context) {
               return reply.send(await repository.picture(request?.params?.chatId, request?.query));
             } catch (error) {
               return sendFailure(context, reply, "wardrobe picture", error);
+            }
+          });
+          routes.post("/chats/:chatId/form", async (request, reply) => {
+            try {
+              return reply.send(await repository.changeForm(request?.params?.chatId, request?.body));
+            } catch (error) {
+              return sendFailure(context, reply, "form change", error);
             }
           });
           routes.post("/chats/:chatId/wear", async (request, reply) => {

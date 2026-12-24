@@ -8,7 +8,7 @@
   const POLL_MS = 4000;
   const PACKAGE_ID = "modern-character-tracker";
   const COLLAPSE_KEY = "modern-character-tracker:collapsed";
-  const LIMITS = { rows: 16, label: 60, value: 600, thoughts: 300, pieces: 6, item: 80, where: 60, outfits: 24, savedPieces: 60, outfitName: 40, looks: 300 };
+  const LIMITS = { rows: 16, label: 60, value: 600, thoughts: 300, pieces: 6, item: 160, where: 60, outfits: 24, savedPieces: 60, outfitName: 40, looks: 300 };
   const SLOTS = [
     ["outerwear", "Outerwear"],
     ["top", "Top"],
@@ -225,6 +225,10 @@
     .outfit-picture { grid-column: 1 / -1; max-width: 6rem; max-height: 6rem; border-radius: var(--radius-sm, 0.375rem); object-fit: cover; }
     .follow { display: flex; gap: 0.375rem; align-items: center; color: var(--muted-foreground, #a1a1aa);
       font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); }
+    .saved-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.25rem; align-items: center; padding: 0 0.25rem;
+      font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); }
+    .saved-form .summary { grid-column: 1 / -1; color: var(--muted-foreground, #a1a1aa);
+      font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); line-height: 1.35; }
     .save-outfit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem; align-items: center; }
     .group-title { color: var(--muted-foreground, #a1a1aa); font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); font-weight: 600; }
     .saved-pieces { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
@@ -424,6 +428,10 @@
 
     wear(person, outfitId) {
       return this.send(`wear:${person.key}`, "wear", "POST", () => ({ key: person.key, outfitId }), "Could not put the outfit on");
+    }
+
+    changeForm(person, formId) {
+      return this.send(`form:${person.key}`, "form", "POST", () => ({ key: person.key, formId }), "Could not change the form");
     }
 
     saveMemory(key, change) {
@@ -986,7 +994,7 @@
       if (row.previous) {
         const previous = document.createElement("p");
         previous.className = "previous";
-        previous.textContent = `From the built-in tracker: ${row.previous}. The tracker sorts it into slots on its next turn, or fill them in yourself. `;
+        previous.textContent = `Not sorted into slots yet: ${row.previous.replace(/[.\s]+$/u, "")}. The tracker sorts it into slots on its next turn, or fill them in yourself. `;
         if (editing) {
           previous.append(
             this.textButton("Dismiss", "Forget this text and keep only the slots", () => {
@@ -1140,6 +1148,7 @@
       item.value = piece.item;
       item.maxLength = LIMITS.item;
       item.placeholder = "Piece, e.g. White shirt";
+      item.title = 'For a choice, write "White shirt / Light blue shirt" and save the outfit. The tracker picks one each time it goes on.';
       item.setAttribute("aria-label", `${slotLabel} piece ${index + 1}`);
       item.addEventListener("input", () => {
         piece.item = item.value;
@@ -1246,8 +1255,8 @@
         this._settings = { ...this._settings, followCardOutfit: box.checked };
         void this.saveSettings();
       });
-      label.append(box, document.createTextNode(` Change the card's outfit when the story puts a saved one on (all characters in this chat)`));
-      label.title = `Pictures, the avatar and sprites follow ${person.name}'s card outfit`;
+      label.append(box, document.createTextNode(` Change the card's outfit or form when the story does (all characters in this chat)`));
+      label.title = `Pictures, the avatar and sprites follow ${person.name}'s card outfit and form`;
       return label;
     }
 
@@ -1302,7 +1311,6 @@
 
       if (onCard) {
         body.append(this.note(`Saved outfits are ${person.name}'s card Wardrobe. Add pictures, descriptions and sprite folders in the card editor; delete outfits there too.`));
-        if (wardrobe.form) body.append(this.note(`Form: ${wardrobe.form}`));
         body.append(this.followToggle(person));
       } else if (count === 0) {
         body.append(
@@ -1339,7 +1347,7 @@
             name.blur();
           }
         });
-        const wear = this.textButton("Wear", "Put this outfit on now. Pieces left somewhere stay where they are.", () => void this.wear(person, saved.id));
+        const wear = this.textButton("Wear", "Put this outfit on now. Pieces left somewhere stay where they are. If it offers a choice, press again for another pick.", () => void this.wear(person, saved.id));
         wear.disabled = !canDress;
         const star = this.iconButton(
           ICONS.star,
@@ -1377,17 +1385,35 @@
         const sorted = SLOTS.filter(([id]) => saved.slots?.[id]?.length)
           .map(([id, label]) => `${label}: ${saved.slots[id].map((piece) => piece.item).join(", ")}`)
           .join(" · ");
-        pieces.textContent = [saved.worn ? "Worn in this chat" : "", sorted || (saved.text ? `${saved.text} (sorted into slots when first worn)` : "No pieces")].filter(Boolean).join(" · ");
+        pieces.textContent = [saved.worn ? "Worn in this chat" : "", sorted || (saved.text ? `${saved.text} (sorted into slots after it's first worn)` : "No pieces")].filter(Boolean).join(" · ");
         line.append(name, wear, star, replace, remove, pieces);
         if (saved.cardItemId && saved.pictures > 0) line.append(this.picture(person, saved));
         body.append(line);
       }
 
       if (onCard && wardrobe.forms?.length) {
-        const forms = document.createElement("div");
-        forms.className = "summary";
-        forms.textContent = `Forms (change them in Chat Settings): ${wardrobe.forms.map((entry) => entry.name).join(", ")}`;
-        body.append(forms);
+        const title = document.createElement("span");
+        title.className = "group-title";
+        title.textContent = "Forms";
+        body.append(title);
+        for (const saved of wardrobe.forms) {
+          const current = saved.id === wardrobe.formId;
+          const line = document.createElement("div");
+          line.className = "saved-form";
+          const name = document.createElement("span");
+          name.textContent = saved.name;
+          const change = this.textButton(
+            current ? "Change back" : "Change",
+            current ? "Back to the usual self in this chat" : `Change ${person.name} into this form in this chat`,
+            () => void this.changeForm(person, current ? null : saved.id),
+          );
+          const about = document.createElement("div");
+          about.className = "summary";
+          about.textContent = [current ? "Current form in this chat" : "", saved.summary].filter(Boolean).join(" · ");
+          line.append(name, change, about);
+          if (saved.pictures > 0) line.append(this.picture(person, { name: saved.name, cardItemId: saved.id }));
+          body.append(line);
+        }
       }
 
       const form = document.createElement("form");

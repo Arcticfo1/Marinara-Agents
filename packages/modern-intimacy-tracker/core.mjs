@@ -37,6 +37,8 @@ export const LIMITS = Object.freeze({
   name: 60,
   overlay: 12,
   item: 60,
+  piece: 160,
+  outfit: 1200,
   where: 60,
   positionLabel: 80,
   placement: 160,
@@ -531,7 +533,7 @@ export function normalizeOverlay(input, { strict = false } = {}) {
   const overlay = [];
   for (const raw of input) {
     if (!isRecord(raw)) continue;
-    const item = clean(raw.item, LIMITS.item);
+    const item = clean(raw.item, LIMITS.piece);
     const state = CLOTHING_STATES.includes(raw.state) ? raw.state : null;
     if (!item || !state) {
       if (strict) fail("Each clothing change needs an item and a state (on, off, open, pushed aside or half off).");
@@ -593,7 +595,7 @@ function normalizeStoredPerson(raw) {
   person.strain = finite(raw.strain) ? clamp(raw.strain, 0, 20) : 0;
   person.overlay = normalizeOverlay(raw.overlay);
   person.dropped = normalizeDropped(raw.dropped);
-  person.outfitSeen = clean(raw.outfitSeen, 600);
+  person.outfitSeen = clean(raw.outfitSeen, LIMITS.outfit);
   person.outfitSource = clean(raw.outfitSource, 40);
   person.locks = {
     bar: raw.locks?.bar === true,
@@ -1090,7 +1092,7 @@ export function normalizeDropped(input) {
   if (!Array.isArray(input)) return [];
   const dropped = [];
   for (const raw of input) {
-    const item = clean(raw, LIMITS.item);
+    const item = clean(raw, LIMITS.piece);
     if (!item || dropped.some((other) => other.toLowerCase() === item.toLowerCase())) continue;
     dropped.push(item);
     if (dropped.length >= LIMITS.overlay) break;
@@ -1104,11 +1106,27 @@ function outfitMentions(text, item) {
   return words.length === 0 || words.some((word) => text.includes(word));
 }
 
+/** The pieces of an outfit the other trackers wrote as a list: "White shirt (open); jeans. Off: tie". Prose gives none. */
+const listedPieces = (text) => (text.includes(";") ? text.split(/;|\.\s+/u).filter((piece) => piece.trim()) : []);
+
+/**
+ * Whether a piece the last outfit listed by name is gone from this one, so "White shirt" ends when a light blue shirt is
+ * worn. Names the last outfit didn't have in full, such as the model's own wording, are never judged gone.
+ */
+function pieceGone(before, text, item) {
+  const words = item.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
+  const listed = (pieces) => pieces.some((piece) => words.every((word) => piece.includes(word)));
+  if (!words.length || !listed(listedPieces(before))) return false;
+  const now = listedPieces(text);
+  return !listed(now.length ? now : [text]);
+}
+
 /** A not-worn mark lasts while the outfit still names the piece; once the other tracker drops it, the mark goes too. */
-export function reconcileDropped(dropped, outfit) {
-  const text = clean(outfit, 600).toLowerCase();
+export function reconcileDropped(dropped, outfit, before = "") {
+  const text = clean(outfit, LIMITS.outfit).toLowerCase();
   if (!text) return dropped;
-  return dropped.filter((item) => outfitMentions(text, item));
+  const last = clean(before, LIMITS.outfit).toLowerCase();
+  return dropped.filter((item) => outfitMentions(text, item) && !pieceGone(last, text, item));
 }
 
 /** Whether a reported clothing piece is one the author marked as not worn. */
@@ -1124,10 +1142,11 @@ function isDroppedPiece(dropped, item) {
  * Overlay entries whose garment the outfit no longer mentions are dropped. An unknown outfit drops nothing, and a piece
  * the author added by hand stays.
  */
-export function reconcileOverlay(overlay, outfit) {
-  const text = clean(outfit, 600).toLowerCase();
+export function reconcileOverlay(overlay, outfit, before = "") {
+  const text = clean(outfit, LIMITS.outfit).toLowerCase();
   if (!text) return overlay;
-  return overlay.filter((entry) => entry.added || outfitMentions(text, entry.item));
+  const last = clean(before, LIMITS.outfit).toLowerCase();
+  return overlay.filter((entry) => entry.added || (outfitMentions(text, entry.item) && !pieceGone(last, text, entry.item)));
 }
 
 function intimateEntries(keys, clock, names) {
@@ -1201,10 +1220,11 @@ export function advanceState(previous, { roster = [], clock = null, profiles = {
     person.name = clean(entry.name, LIMITS.name) || person.name;
     person.present = entry.present !== false;
     if (typeof entry.outfit === "string") {
-      person.outfitSeen = clean(entry.outfit, 600);
+      const before = person.outfitSeen;
+      person.outfitSeen = clean(entry.outfit, LIMITS.outfit);
       person.outfitSource = clean(entry.outfitSource, 40);
-      person.overlay = reconcileOverlay(person.overlay, person.outfitSeen);
-      person.dropped = reconcileDropped(person.dropped, person.outfitSeen);
+      person.overlay = reconcileOverlay(person.overlay, person.outfitSeen, before);
+      person.dropped = reconcileDropped(person.dropped, person.outfitSeen, before);
     }
     state.people[entry.key] = person;
   }
@@ -1809,7 +1829,7 @@ export function characterTrackerPeople(data, messages, { beforeNewestReply = fal
     const kind = person.key.startsWith("npc:") ? "npc" : "card";
     const outfitOff = Array.isArray(off[kind]) && off[kind].includes("outfit");
     const row = (Array.isArray(person.rows) ? person.rows : []).find((entry) => isRecord(entry) && entry.id === "outfit");
-    const outfit = outfitOff ? "" : clean(row?.value, 600);
+    const outfit = outfitOff ? "" : clean(row?.value, LIMITS.outfit);
     out.set(person.key, {
       name: clean(person.name, LIMITS.name),
       here: person.here !== false,
@@ -1826,7 +1846,7 @@ export function personaRows(personaData, messages) {
   const out = {};
   for (const row of rows) {
     if (!isRecord(row) || row.off === true || typeof row.id !== "string") continue;
-    const text = clean(row.value, 600);
+    const text = clean(row.value, LIMITS.outfit);
     if (text && !/^not established\.?$/iu.test(text)) out[row.id] = text;
   }
   return out;

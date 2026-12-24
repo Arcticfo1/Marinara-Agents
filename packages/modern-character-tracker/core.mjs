@@ -52,11 +52,13 @@ export const LIMITS = Object.freeze({
   thoughts: 300,
   anchors: 400,
   pieces: 6,
-  item: 80,
+  item: 160,
+  outfit: 1200,
   where: 60,
   outfits: 24,
   savedPieces: 60,
   outfitName: 40,
+  outfitLine: 120,
   name: 60,
   looks: 300,
   remembered: 200,
@@ -80,6 +82,7 @@ function fail(message, options) {
   throw new CharacterStateError(message, options);
 }
 
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clean = (value) => (typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "");
 const known = (value) => {
@@ -155,7 +158,14 @@ export function writeState(document, anchor, people, messages, now = new Date().
     for (const key of keys.slice(0, keys.length + 1 - LIMITS.anchors)) delete states[key];
   }
   const cardPicks = normalizeCardPicks(document?.cardPicks);
-  return { schemaVersion: STATE_SCHEMA_VERSION, settings: normalizeSettings(document?.settings), states, ...(Object.keys(cardPicks).length ? { cardPicks } : {}) };
+  const formPicks = normalizeFormPicks(document?.formPicks);
+  return {
+    schemaVersion: STATE_SCHEMA_VERSION,
+    settings: normalizeSettings(document?.settings),
+    states,
+    ...(Object.keys(cardPicks).length ? { cardPicks } : {}),
+    ...(Object.keys(formPicks).length ? { formPicks } : {}),
+  };
 }
 
 /** Which card outfit this tracker last put on each card in this chat, by character id. */
@@ -166,6 +176,16 @@ export function normalizeCardPicks(raw) {
     if (/^[A-Za-z0-9_-]{1,128}$/u.test(characterId) && typeof itemId === "string" && CARD_ITEM_ID.test(itemId)) picks[characterId] = itemId;
   }
   return picks;
+}
+
+/** Which form this tracker last changed each card to in this chat, by character id: "" is the usual self. */
+export function normalizeFormPicks(raw) {
+  if (!isRecord(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw)
+      .slice(0, LIMITS.people)
+      .filter(([characterId, formId]) => /^[A-Za-z0-9_-]{1,128}$/u.test(characterId) && formOf(formId) !== undefined),
+  );
 }
 
 // ── Settings: which tracker rows are off, for card characters and for NPCs ──
@@ -250,12 +270,15 @@ export function composeOutfit(slots, previous = "") {
   }
   if (worn.length === 0 && removed.length === 0) return previous;
   const text = [worn.join("; "), removed.length ? `Off: ${removed.join("; ")}` : ""].filter(Boolean).join(". ");
-  return text.slice(0, LIMITS.value);
+  return text.slice(0, LIMITS.outfit);
 }
 
+/** Whether the outfit has been sorted: a piece in a locked slot alone doesn't say what the rest is. */
+const isSorted = (slots) => SLOTS.some(({ id }) => !slots[id].locked && slots[id].pieces.length > 0);
+
 function outfitRow(slots, previous) {
-  const prior = hasPieces(slots) ? "" : clean(previous).slice(0, LIMITS.value);
-  return { id: "outfit", label: AGENT_LABELS.get("outfit"), value: composeOutfit(slots, prior), owner: "agent", locked: false, slots, previous: prior };
+  const prior = isSorted(slots) ? "" : clean(previous).slice(0, LIMITS.outfit);
+  return { id: "outfit", label: AGENT_LABELS.get("outfit"), value: [composeOutfit(slots), prior].filter(Boolean).join("; "), owner: "agent", locked: false, slots, previous: prior };
 }
 
 /** Repair one person's rows to the stored shape. Tracker rows keep their fixed label. */
@@ -271,8 +294,8 @@ export function normalizeRows(input) {
     if (seen.has(id)) fail(`Row ${id} appears twice.`);
     seen.add(id);
     if (id === "outfit") {
-      if (typeof raw.previous === "string" && raw.previous.trim().length > LIMITS.value) {
-        fail(`The earlier outfit text is longer than ${LIMITS.value} characters.`);
+      if (typeof raw.previous === "string" && raw.previous.trim().length > LIMITS.outfit) {
+        fail(`The earlier outfit text is longer than ${LIMITS.outfit} characters.`);
       }
       rows.push(outfitRow(normalizeSlots(raw.slots), raw.previous));
       continue;
@@ -323,6 +346,7 @@ export function normalizePerson(raw) {
     nativeId: typeof raw.nativeId === "string" && raw.nativeId.length <= 128 ? raw.nativeId : "",
     ...(kind === "npc" && safePath(raw.avatarPath) ? { avatarPath: safePath(raw.avatarPath) } : {}),
     ...(kind === "card" && typeof raw.worn === "string" && CARD_ITEM_ID.test(raw.worn) ? { worn: raw.worn } : {}),
+    ...(kind === "card" && formOf(raw.form) !== undefined ? { form: raw.form } : {}),
     rows: normalizeRows(Array.isArray(raw.rows) ? raw.rows : []),
   };
 }
@@ -379,7 +403,11 @@ export function normalizeWardrobe(input) {
     const isDefault = raw.isDefault === true && !hasDefault;
     hasDefault ||= isDefault;
     const cardItemId = typeof raw.cardItemId === "string" && CARD_ITEM_ID.test(raw.cardItemId) ? raw.cardItemId : "";
-    outfits.push({ id: raw.id, name, slots, isDefault, ...(cardItemId ? { cardItemId } : {}) });
+    const from = cardItemId && typeof raw.from === "string" && /^[a-z0-9-]{1,24}$/u.test(raw.from) ? raw.from : "";
+    // The options taken when it was last put on, while it still offers them.
+    const offered = Object.values(slots).flat().flatMap((piece) => choicesOf(piece.item));
+    const picked = offered.filter((option) => (Array.isArray(raw.picked) ? raw.picked : []).some((item) => typeof item === "string" && sameItem(item, option)));
+    outfits.push({ id: raw.id, name, slots, isDefault, ...(cardItemId ? { cardItemId } : {}), ...(from ? { from } : {}), ...(picked.length ? { picked } : {}) });
   }
   if (outfits.length > LIMITS.outfits) fail(`A wardrobe can keep at most ${LIMITS.outfits} outfits.`);
   const pieces = [];
@@ -401,12 +429,26 @@ export function findOutfit(wardrobe, key) {
   return wardrobe?.outfits?.find((outfit) => outfit.id === key || outfit.name.toLowerCase() === wanted) ?? null;
 }
 
+/** A stored form: a card item id, or "" for the usual self. Undefined when none was ever stored. */
+const formOf = (raw) => (raw === "" || (typeof raw === "string" && CARD_ITEM_ID.test(raw)) ? raw : undefined);
+
+/** The form an agent change names: a form's id, "" for the usual self, or undefined when it names nothing on the card. */
+export function readFormChange(wardrobe, value) {
+  const forms = Array.isArray(wardrobe?.forms) ? wardrobe.forms : [];
+  if (!forms.length || value === undefined) return undefined;
+  if (value === null) return "";
+  const wanted = clean(value).toLowerCase();
+  if (!wanted) return undefined;
+  return forms.find((form) => form.name.toLowerCase() === wanted)?.id ?? (wanted === "none" ? "" : undefined);
+}
+
 /** The wardrobe as the agent reads it, or null when there is nothing saved. */
 export function wardrobeContext(wardrobe) {
   const forms = Array.isArray(wardrobe?.forms) ? wardrobe.forms : [];
   if (!wardrobe || (wardrobe.outfits.length === 0 && wardrobe.pieces.length === 0 && forms.length === 0)) return null;
   const outfits = {};
-  for (const outfit of wardrobe.outfits) outfits[outfit.name] = hasRecipe(outfit) ? recipeText(outfit) : `${clean(outfit.text) || "No description"} (not sorted into slots yet)`;
+  // One line each, so a full wardrobe stays cheap. The worn outfit's whole text goes in as "previousOutfit" to be sorted.
+  for (const outfit of wardrobe.outfits) outfits[outfit.name] = clip(clean(outfit.summary) || recipeText(outfit) || clean(outfit.text), LIMITS.outfitLine) || "No description";
   const pieces = {};
   for (const piece of wardrobe.pieces) (pieces[piece.slot] ??= []).push(piece.item);
   const context = {};
@@ -417,7 +459,7 @@ export function wardrobeContext(wardrobe) {
   if (worn) context.cardWears = worn.name;
   if (wardrobe.pieces.length) context.pieces = pieces;
   if (forms.length) context.forms = Object.fromEntries(forms.map((form) => [form.name, clean(form.summary) || "No description"]));
-  if (wardrobe.form) context.currentForm = wardrobe.form;
+  if (forms.length) context.currentForm = wardrobe.form || "none";
   return context;
 }
 
@@ -434,8 +476,8 @@ export function recipeText(outfit) {
 // ── The card's own wardrobe (Marinara 2.5.4): its outfits are the saved outfits; this tracker keeps their slots ──
 
 /** Our name for a card item: clipped to the outfit-name limit and unique, ignoring case. */
-function uniqueName(name, taken) {
-  const base = clean(name).slice(0, LIMITS.outfitName) || "Outfit";
+function uniqueName(name, taken, fallback = "Outfit") {
+  const base = clean(name).slice(0, LIMITS.outfitName) || fallback;
   let candidate = base;
   for (let number = 2; taken.has(candidate.toLowerCase()); number += 1) {
     const suffix = ` (${number})`;
@@ -443,6 +485,29 @@ function uniqueName(name, taken) {
   }
   taken.add(candidate.toLowerCase());
   return candidate;
+}
+
+/** A card item's text: its description, else its summary. */
+const itemText = (item) => clean(item?.description) || clean(item?.summary);
+
+/** A short mark of a text, to notice when a card outfit's description has changed since it was sorted. */
+function textMark(text) {
+  let mark = 5381;
+  for (const character of text) mark = ((mark * 33) ^ character.codePointAt(0)) >>> 0;
+  return `${mark.toString(36)}-${text.length.toString(36)}`;
+}
+
+/**
+ * The pieces kept for a card outfit, while they still go with its text. Text written in the card editor since makes
+ * them out of date, and so does a long one sorted before 0.2.2, which only read its first 300 characters: the outfit
+ * then counts as not sorted yet. Text this tracker wrote from the pieces always matches.
+ */
+function keptPieces(outfit, item) {
+  if (!hasRecipe(outfit)) return { slots: {} };
+  const text = itemText(item);
+  const from = textMark(text);
+  const current = outfit.from ? outfit.from === from : !outfit.cardItemId || text.length <= 300;
+  return current || text === clean(cardItemFields(outfit).description) ? { slots: outfit.slots, from } : { slots: {} };
 }
 
 /**
@@ -467,7 +532,7 @@ export function syncCardWardrobe(wardrobe, items, newId) {
     let id = mine?.id;
     if (!id || usedIds.has(id)) id = newId();
     usedIds.add(id);
-    outfits.push({ id, name: uniqueName(item.name, taken), slots: mine?.slots ?? {}, isDefault: item.default === true, cardItemId: item.id });
+    outfits.push({ id, name: uniqueName(item.name, taken), ...keptPieces(mine, item), ...(mine?.picked ? { picked: mine.picked } : {}), isDefault: item.default === true, cardItemId: item.id });
   }
   const toAdd = [];
   for (const outfit of unlinked) {
@@ -495,53 +560,286 @@ export function cardItemFields(outfit) {
  */
 export function cardWardrobeView(wardrobe, items, active) {
   const byId = new Map((Array.isArray(items) ? items : []).map((item) => [item?.id, item]));
-  const text = (item) => {
-    const value = clean(item?.description) || clean(item?.summary);
-    return value.length > 300 ? `${value.slice(0, 300)}…` : value;
-  };
+  const text = (item) => clip(itemText(item), LIMITS.outfit);
   const wornId = active?.outfit?.id ?? null;
   const outfits = wardrobe.outfits.map((outfit) => {
     const item = outfit.cardItemId ? byId.get(outfit.cardItemId) : null;
     if (!item) return outfit;
-    return { ...outfit, text: text(item), summary: clean(item.summary).slice(0, 120), pictures: Array.isArray(item.pictures) ? item.pictures.length : 0, worn: item.id === wornId };
+    return { ...outfit, from: textMark(itemText(item)), text: text(item), summary: clean(item.summary).slice(0, 120), pictures: Array.isArray(item.pictures) ? item.pictures.length : 0, worn: item.id === wornId };
   });
+  const formNames = new Set();
   const forms = (Array.isArray(items) ? items : [])
-    .filter((item) => item?.kind === "form")
-    .map((item) => ({ id: item.id, name: clean(item.name).slice(0, LIMITS.outfitName) || "Form", summary: clean(item.summary) || text(item).slice(0, 120), pictures: Array.isArray(item.pictures) ? item.pictures.length : 0 }));
+    .filter((item) => item?.kind === "form" && typeof item.id === "string" && CARD_ITEM_ID.test(item.id))
+    .map((item) => ({ id: item.id, name: uniqueName(item.name, formNames, "Form"), summary: clean(item.summary) || clip(text(item), 120), pictures: Array.isArray(item.pictures) ? item.pictures.length : 0 }));
+  const form = forms.find((entry) => entry.id === active?.form?.id);
   const wornItem = wornId ? byId.get(wornId) : null;
   return {
     ...wardrobe,
     outfits,
     card: true,
     forms,
-    form: active?.form ? clean(active.form.name) : "",
+    form: form?.name ?? "",
+    formId: active ? form?.id ?? "" : undefined,
     wornText: wornItem ? text(wornItem) : "",
     wornIsDefault: active?.outfitIsDefault === true,
   };
+}
+
+/** A card outfit's own text, or its name when the card says nothing about it. */
+const outfitText = (outfit) => clean(outfit?.text) || outfit?.name || "";
+
+/** The outfit text the agent was given to sort: the line kept on the row, else the card's worn outfit when nothing is on. */
+const textToSort = (row, wardrobe) => row.previous || (hasPieces(row.slots) ? "" : clean(wardrobe?.wornText));
+
+/** Whether a text names this piece: most of the piece's words are in it. */
+function names(text, item) {
+  const within = text.toLowerCase();
+  const words = (item.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length > 2 || /[^\u0000-\u024f]/u.test(word));
+  return words.filter((word) => within.includes(word)).length * 2 > words.length;
+}
+
+const wordsIn = (text) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => word.replace(/(?<=[^s])s$/u, ""));
+
+/** The garment a piece is: the last word before its details. "Black leather gloves, lined" is a glove. */
+const garmentOf = (item) => wordsIn(item.split(/[,(;]|\s(?:with|in|of|and|that|under|over|tucked)\s/iu).find((part) => part.trim()) ?? "").at(-1) ?? "";
+
+/** Whether two names are for the same kind of garment, so a black leather belt is never taken for black leather gloves. */
+const sameGarment = (left, right) => wordsIn(right).includes(garmentOf(left)) || wordsIn(left).includes(garmentOf(right));
+const alike = (left, right) => left.toLowerCase() === right.toLowerCase() || (sameGarment(left, right) && (names(left, right) || names(right, left)));
+
+/**
+ * A slot written along with "wear" for an outfit whose pieces are known. The agent sees one line per saved outfit, so
+ * clothes left somewhere join the outfit's own pieces, and a vaguer name for one of those pieces is ignored. Another
+ * piece of the same kind takes that one's place. A different kind replaces the slot, but joins the accessories.
+ */
+function writtenWithWear(put, written, slotId) {
+  const has = (list, item) => list.some((piece) => piece.item.toLowerCase() === item.toLowerCase());
+  const extra = written.filter((piece) => piece.state === "off" || has(put, piece.item) || !put.some((own) => alike(own.item, piece.item)));
+  const fresh = extra.filter((piece) => piece.state !== "off" && !has(put, piece.item));
+  const swapped = put.filter((own) => fresh.some((piece) => sameGarment(own.item, piece.item)));
+  if (fresh.length && !swapped.length && slotId !== "accessories") return extra;
+  return [...put.filter((piece) => !has(extra, piece.item) && !swapped.includes(piece)), ...extra].slice(0, LIMITS.pieces);
+}
+
+/**
+ * Whether a reply that filled "count" slots left out most of a text that names several clothes, because the newest
+ * messages touched only one of them. The text is then kept for another turn, once.
+ */
+const keptTooLittle = (text, count) => count === 1 && !text.includes(" Now: ") && text.split(/[.;,]\s+|\sand\s/u).filter(Boolean).length > 2;
+
+/** Text that offers a choice: "white or blue shirt", "one of five ties". Not "a slit on either side" or "an inch or so". */
+const OFFERS_CHOICE = /\s\/\s|\bor\b(?!\s+(?:so|two)\b)|\b(?:one|any) of (?:two|three|four|five|six|seven|eight|nine|ten|several|\d+)\b/iu;
+
+/**
+ * The pieces to save with a card outfit when its text was sorted into slots on this turn, or null. Only pieces the text
+ * names are saved. When something else is worn as well, the story changed the clothes on the same turn, so nothing is.
+ */
+function learnedSlots(shown, wardrobe, wore, slots) {
+  if (!shown || !isSorted(slots)) return null;
+  const outfit = (wardrobe?.outfits ?? [])
+    .filter((entry) => entry.cardItemId && !hasRecipe(entry) && clean(entry.text) && shown.startsWith(clean(entry.text)) && (!wore || wore.id === entry.id))
+    .sort((left, right) => right.text.length - left.text.length)[0];
+  if (!outfit) return null;
+  const recipe = {};
+  for (const { id } of SLOTS) {
+    if (slots[id].off) continue;
+    if (slots[id].locked && slots[id].pieces.length) return null;
+    const options = slots[id].pieces.flatMap((piece) => choicesOf(piece.item));
+    // A piece written next to the choice only says which option is on.
+    const own = slots[id].pieces.filter((piece) => names(outfit.text, piece.item) && (choicesOf(piece.item).length || !optionNamed(options, [piece.item])));
+    if (id !== "accessories" && slots[id].pieces.some((piece) => !names(shown, piece.item))) return null;
+    if (own.length) recipe[id] = own.map((piece) => ({ item: piece.item, state: "on", where: "" }));
+  }
+  // The text offers a choice the slots don't show: saving them would fix the option picked today.
+  if (OFFERS_CHOICE.test(outfit.text) && !Object.values(recipe).some(hasChoice)) return null;
+  return Object.keys(recipe).length ? { outfitId: outfit.id, from: outfit.from, slots: recipe } : null;
+}
+
+// ── Choices: one saved piece that stands for several, such as "White shirt / Light blue shirt" ──
+
+/** The options of a piece that offers a choice, or an empty list for an ordinary piece. "black/white scarf" is one piece. */
+function choicesOf(item) {
+  const options = item.split(/\s+\/\s+/u).map(clean).filter(Boolean);
+  return options.length > 1 ? options : [];
+}
+
+const hasChoice = (pieces) => pieces.some((piece) => choicesOf(piece.item).length > 0);
+/** An option that means wearing none of them, such as "No tie". "No-show socks" are socks. */
+const NO_PIECE = /^(?:none$|nothing$|no\s)/iu;
+const sameItem = (left, right) => left.toLowerCase() === right.toLowerCase();
+const itemsOn = (pieces) => pieces.filter((piece) => piece.state !== "off").map((piece) => piece.item);
+
+/** The option that one of these items names, or null when none does or it isn't clear which. */
+function optionNamed(options, items) {
+  const exact = options.find((option) => items.some((item) => sameItem(option, item)));
+  if (exact) return exact;
+  const near = options.filter((option) => items.some((item) => alike(option, item)));
+  return near.length === 1 ? near[0] : null;
+}
+
+/**
+ * Pieces with every choice settled to one option: the one another piece in the slot or a list in "shown" names, else
+ * one at random that isn't in "avoid". Returns the pieces and the options taken.
+ */
+function settlePieces(pieces, { shown = [], avoid = [], random = Math.random } = {}) {
+  const plain = pieces.filter((piece) => !choicesOf(piece.item).length).map((piece) => piece.item);
+  const settled = [];
+  const picked = [];
+  for (const piece of pieces) {
+    const options = choicesOf(piece.item);
+    if (!options.length) {
+      settled.push(piece);
+      continue;
+    }
+    let option = null;
+    for (const items of [plain, ...shown]) option ??= optionNamed(options, items);
+    if (!option) {
+      const fresh = options.filter((entry) => !avoid.some((item) => sameItem(entry, item)));
+      const pool = fresh.length ? fresh : options;
+      option = pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
+    }
+    picked.push(option);
+    if (!NO_PIECE.test(option) && !plain.some((item) => alike(item, option))) settled.push({ ...piece, item: option });
+  }
+  return { pieces: settled, picked };
+}
+
+/** Whether most of an outfit is on now, so putting it on again isn't a fresh start. */
+function isOn(outfit, slots) {
+  let total = 0;
+  let on = 0;
+  for (const { id } of SLOTS) {
+    if (slots[id].off) continue;
+    const items = itemsOn(slots[id].pieces);
+    for (const piece of outfit.slots?.[id] ?? []) {
+      const options = choicesOf(piece.item);
+      const wears = options.length ? optionNamed(options, items) !== null : items.some((item) => alike(item, piece.item));
+      // "No tie" leaves nothing to see, so it says nothing either way.
+      if (!wears && options.some((option) => NO_PIECE.test(option))) continue;
+      total += 1;
+      if (wears) on += 1;
+    }
+  }
+  return on * 2 > total;
+}
+
+/**
+ * A saved outfit ready to put on: each choice settled to what "written" names, else to what is on (or was picked) when
+ * the outfit is already worn, else to a random option other than last time's. "again" is the author asking for another pick.
+ */
+export function settleOutfit(outfit, slots, { written = null, again = false, random = Math.random } = {}) {
+  const worn = !again && isOn(outfit, slots);
+  const chosen = {};
+  const picked = [];
+  for (const { id } of SLOTS) {
+    const said = isRecord(written) ? itemsOn(parsePieces(written[id])) : [];
+    const now = itemsOn(slots[id].pieces);
+    const result = settlePieces(outfit.slots?.[id] ?? [], { shown: worn ? [said, now, outfit.picked ?? []] : [said], avoid: [...(outfit.picked ?? []), ...(again ? now : [])], random });
+    if (result.pieces.length) chosen[id] = result.pieces;
+    picked.push(...result.picked);
+  }
+  return picked.length ? { outfit: { ...outfit, slots: chosen }, picked } : { outfit, picked };
+}
+
+/** Slots with any choice settled. Returns the same object when there is none. */
+function settleSlots(slots, { locked = false, random = Math.random } = {}) {
+  const picked = [];
+  let next = slots;
+  for (const { id } of SLOTS) {
+    if (!hasChoice(slots[id].pieces) || (slots[id].locked && !locked)) continue;
+    const result = settlePieces(slots[id].pieces, { random });
+    next = { ...next, [id]: { ...slots[id], pieces: result.pieces } };
+    picked.push(...result.picked);
+  }
+  return { slots: next, picked };
+}
+
+/** Rows with a choice the author typed into the outfit settled, for the main model. The same rows when there is none. */
+export function settleRows(rows, random = Math.random) {
+  const row = rows.find((entry) => entry.id === "outfit");
+  if (!row) return rows;
+  const { slots } = settleSlots(row.slots, { locked: true, random });
+  return slots === row.slots ? rows : rows.map((entry) => (entry === row ? outfitRow(slots, row.previous) : entry));
+}
+
+/**
+ * Slots saved over an outfit that offers choices: a piece that is one of the options keeps the whole choice, so saving
+ * what is worn now doesn't fix the shirt that happened to be picked.
+ */
+export function keepChoices(outfit, slots) {
+  const next = { ...slots };
+  for (const { id } of SLOTS) {
+    for (const choice of (outfit?.slots?.[id] ?? []).filter((piece) => choicesOf(piece.item).length)) {
+      const pieces = next[id] ?? [];
+      const options = choicesOf(choice.item);
+      // The author wrote this choice anew: theirs stands.
+      if (pieces.some((piece) => choicesOf(piece.item).some((entry) => options.some((other) => sameItem(entry, other))))) continue;
+      const option = optionNamed(options, pieces.filter((piece) => !choicesOf(piece.item).length).map((piece) => piece.item));
+      const skipped = !option && options.some((entry) => NO_PIECE.test(entry) && (outfit.picked ?? []).some((item) => sameItem(item, entry)));
+      if (option) {
+        const index = pieces.findIndex((piece) => !choicesOf(piece.item).length && optionNamed([option], [piece.item]));
+        next[id] = pieces.map((piece, position) => (position === index ? { ...piece, item: choice.item } : piece));
+      } else if (skipped) next[id] = [...pieces, choice].slice(0, LIMITS.pieces);
+    }
+  }
+  return next;
+}
+
+/** The saved outfits as edited in the panel, with the choices of each outfit kept (see keepChoices). */
+export function withChoices(stored, outfits) {
+  const before = new Map((stored?.outfits ?? []).map((outfit) => [outfit.id, outfit]));
+  return outfits.map((outfit) => ({ ...outfit, slots: keepChoices(before.get(outfit.id), outfit.slots) }));
 }
 
 /**
  * Put on a saved outfit: in every open slot its pieces replace what is worn. Pieces left somewhere stay, and
  * accessories the outfit doesn't name are kept. Locked and turned-off slots don't change.
  */
-export function wearOutfit(slots, outfit) {
+export function wearOutfit(slots, outfit, wardrobe = null) {
   const next = structuredClone(slots);
+  // Two saved suits may differ only in their tie, so every outfit that could be the one coming off counts.
+  const leaving = (wardrobe?.outfits ?? []).filter((entry) => entry.id !== outfit?.id && hasRecipe(entry) && isOn(entry, slots));
+  const offered = (wardrobe?.outfits ?? []).find((entry) => entry.id === outfit?.id);
+  const goesWith = [...leaving, outfit, offered].flatMap((entry) => entry?.slots?.accessories ?? []).flatMap((piece) => [piece.item, ...choicesOf(piece.item)]);
   for (const { id } of SLOTS) {
     const slot = next[id];
     if (slot.locked || slot.off) continue;
     const pieces = (outfit?.slots?.[id] ?? []).map((piece) => ({ ...piece, state: "on", where: "" }));
-    if (id === "accessories" && pieces.length === 0) continue;
-    const leftBehind = slot.pieces.filter((piece) => piece.state === "off" && piece.where);
+    // A watch or glasses stay on through a change of clothes. What came with the outfit taken off, such as its tie, goes.
+    const kept = (piece) => id === "accessories" && piece.state !== "off" && !goesWith.some((item) => alike(item, piece.item));
+    const leftBehind = slot.pieces.filter((piece) => (piece.state === "off" && piece.where) || kept(piece));
     slot.pieces = [...pieces, ...leftBehind].slice(0, LIMITS.pieces);
   }
   return next;
 }
 
+/**
+ * Put on a card outfit that has only its text. Every slot that may change is emptied, so the text waits as the one-line
+ * outfit; accessories still on and pieces left somewhere join the text, so they are there when it is sorted. "written" is
+ * what the agent wrote along with it: the agent hasn't seen the text yet, so only clothes the text doesn't name count.
+ */
+function wearUnsorted(slots, outfit, { written = null, wardrobe = null } = {}) {
+  const next = wearOutfit(slots, outfit, wardrobe);
+  const rest = emptySlots();
+  for (const { id } of SLOTS) {
+    if (next[id].locked || next[id].off) continue;
+    const extra = isRecord(written) ? parsePieces(written[id]).filter((piece) => (piece.state === "off" ? piece.where : !(names(outfitText(outfit), piece.item) && wordsIn(outfitText(outfit)).includes(garmentOf(piece.item))))) : [];
+    rest[id].pieces = [...next[id].pieces.filter((piece) => !extra.some((other) => other.item.toLowerCase() === piece.item.toLowerCase())), ...extra];
+    next[id].pieces = [];
+  }
+  const kept = composeOutfit(rest);
+  return { slots: next, previous: [outfitText(outfit), kept ? `Also: ${kept}` : ""].filter(Boolean).join(" ") };
+}
+
 /** Put a saved outfit on in a person's rows. Returns new rows. A card outfit not sorted into slots yet goes in as one line. */
-export function wearInRows(rows, outfit) {
-  const all = withAgentRows(rows);
-  return all
-    .map((row) => (row.id === "outfit" ? outfitRow(wearOutfit(row.slots, outfit), hasRecipe(outfit) ? row.previous : clean(outfit?.text) || outfit?.name || "") : row))
+export function wearInRows(rows, outfit, wardrobe = null) {
+  const put = (row) => {
+    if (hasRecipe(outfit)) return outfitRow(wearOutfit(row.slots, outfit, wardrobe), row.previous);
+    const { slots, previous } = wearUnsorted(row.slots, outfit, { wardrobe });
+    return outfitRow(slots, previous);
+  };
+  return withAgentRows(rows)
+    .map((row) => (row.id === "outfit" ? put(row) : row))
     .filter(keepRow);
 }
 
@@ -552,12 +850,13 @@ const keepRow = (row) => row.owner === "user" || row.locked || Boolean(row.value
  * Apply one person's agent changes to their rows. Only tracker keys are accepted; locked rows and slots, and rows the
  * author turned off, are skipped. "wear" names a wardrobe outfit and is applied before "outfit" changes.
  */
-export function applyPersonUpdates(rows, updates, { wardrobe = null, off = new Set() } = {}) {
+export function applyPersonUpdates(rows, updates, { wardrobe = null, off = new Set(), random = Math.random } = {}) {
   const next = withAgentRows(rows).map((row) => ({ ...row }));
   let changed = 0;
   let skippedLocked = 0;
   let wore = null;
-  if (!isRecord(updates)) return { rows: next.filter(keepRow), changed, skippedLocked, wore };
+  let learned = null;
+  if (!isRecord(updates)) return { rows: next.filter(keepRow), changed, skippedLocked, wore, learned };
   for (const [key, raw] of Object.entries(updates)) {
     if (!AGENT_ROW_IDS.has(key) || key === "outfit" || off.has(key)) continue;
     if (typeof raw !== "string") continue;
@@ -577,14 +876,28 @@ export function applyPersonUpdates(rows, updates, { wardrobe = null, off = new S
     const current = next[index];
     let slots = structuredClone(current.slots);
     let previous = current.previous;
+    let written = updates.outfit;
+    let picked = [];
+    const shown = textToSort(current, wardrobe);
     const outfit = typeof updates.wear === "string" ? findOutfit(wardrobe, updates.wear) : null;
     if (outfit) {
-      slots = wearOutfit(slots, outfit);
-      if (!hasRecipe(outfit)) previous = clean(outfit.text) || outfit.name;
+      if (hasRecipe(outfit)) {
+        const settled = settleOutfit(outfit, slots, { written, random });
+        slots = wearOutfit(slots, settled.outfit, wardrobe);
+        picked = settled.picked;
+      } else if (shown.startsWith(outfitText(outfit))) slots = wearOutfit(slots, outfit, wardrobe); // The agent had its text, so its slots sort it now.
+      else {
+        // The agent has only seen one line of it: the whole text goes on now and is sorted into slots on the next turn.
+        ({ slots, previous } = wearUnsorted(slots, outfit, { written, wardrobe }));
+        written = null;
+      }
       wore = outfit;
     }
-    if (isRecord(updates.outfit)) {
-      for (const [slotId, raw] of Object.entries(updates.outfit)) {
+    const before = slots;
+    slots = structuredClone(slots);
+    const filled = [];
+    if (isRecord(written)) {
+      for (const [slotId, raw] of Object.entries(written)) {
         if (!SLOT_IDS.has(slotId) || slots[slotId].off) continue;
         if (slots[slotId].locked) {
           skippedLocked += 1;
@@ -594,20 +907,33 @@ export function applyPersonUpdates(rows, updates, { wardrobe = null, off = new S
         // Clothes don't vanish: a piece taken off stays in its slot as off. An empty list for a slot that has pieces is
         // a model dropping what the newest messages didn't mention, so it is ignored. The author can still clear one.
         if (pieces.length === 0 && slots[slotId].pieces.length > 0) continue;
-        slots[slotId].pieces = pieces;
+        slots[slotId].pieces = wore && hasRecipe(wore) ? writtenWithWear(slots[slotId].pieces, pieces, slotId) : pieces;
+        if (pieces.length) filled.push(slotId);
       }
     }
+    if (shown && !(wore && hasRecipe(wore)) && keptTooLittle(shown, filled.length)) {
+      const only = emptySlots();
+      for (const slotId of filled) only[slotId].pieces = slots[slotId].pieces;
+      previous = `${shown}${/[.!?…]$/u.test(shown) ? "" : "."} Now: ${composeOutfit(only)}`;
+      slots = before;
+    }
+    learned = learnedSlots(shown, wardrobe, wore, slots);
+    const settled = settleSlots(slots, { random });
+    slots = settled.slots;
+    picked.push(...settled.picked);
+    // Next time the outfit goes on, another option is picked.
+    if (picked.length && (learned || wore)) learned = { outfitId: wore?.id, ...learned, picked };
     if (JSON.stringify(slots) !== JSON.stringify(current.slots) || previous !== current.previous) {
       next[index] = outfitRow(slots, previous);
       changed += 1;
     }
   }
-  return { rows: next.filter(keepRow), changed, skippedLocked, wore };
+  return { rows: next.filter(keepRow), changed, skippedLocked, wore, learned };
 }
 
 /** Rows with "text" kept as the outfit's one-line previous value, when the outfit has no pieces and none kept yet. */
 export function seedPreviousOutfit(rows, text) {
-  const value = clean(text).slice(0, LIMITS.value);
+  const value = clean(text).slice(0, LIMITS.outfit);
   if (!value) return rows;
   const current = outfitOf(rows);
   if (current && (current.locked || hasPieces(current.slots) || current.previous)) return rows;
@@ -713,6 +1039,7 @@ export function buildRoster({ people = [], cards = [], native = [], memory = emp
       nativeId: card.id,
       rows: person?.rows ?? [],
       ...(person?.worn ? { worn: person.worn } : {}),
+      ...(person?.form !== undefined ? { form: person.form } : {}),
       native: nativeEntry ?? null,
       saved: Boolean(person),
     });
@@ -811,14 +1138,19 @@ export function agentContext(roster, { settings, wardrobes = new Map(), cardText
  * Apply an agent result to a roster. Returns the people to store on this reply, what the story learned about NPCs,
  * and counts. Keys of "people" are refs, or "+Name" for someone new. "left" lists refs who left.
  */
-export function applyAgentResult(roster, result, { settings, wardrobes = new Map() } = {}) {
+export function applyAgentResult(roster, result, { settings, wardrobes = new Map(), random = Math.random } = {}) {
   if (!isRecord(result)) fail("The tracker result must be a JSON object.", { code: "invalid_agent_result", statusCode: 502 });
-  const entries = roster.map((entry) => ({ ...entry, rows: entry.rows }));
+  // The card's form in this chat is what the reply starts from, a change made by hand in Chat Settings included.
+  const entries = roster.map((entry) => {
+    const closet = entry.kind === "card" ? wardrobes.get(entry.characterId) : null;
+    return closet?.forms?.length && closet.formId !== undefined ? { ...entry, form: closet.formId } : { ...entry };
+  });
+  const followCard = normalizeSettings(settings).followCardOutfit;
   const byRef = new Map(entries.map((entry) => [entry.ref, entry]));
   let changed = 0;
   let skippedLocked = 0;
   const looks = new Map();
-  const unsorted = new Map();
+  const learned = [];
   const updates = isRecord(result.people) ? result.people : {};
   for (const [ref, raw] of Object.entries(updates)) {
     let entry = byRef.get(ref);
@@ -838,16 +1170,17 @@ export function applyAgentResult(roster, result, { settings, wardrobes = new Map
       entry.here = true;
       changed += 1;
     }
-    const applied = applyPersonUpdates(entry.rows, raw, {
-      wardrobe: entry.kind === "card" ? wardrobes.get(entry.characterId) ?? null : null,
-      off: offRowsFor(settings, entry.kind),
-    });
+    const closet = entry.kind === "card" ? wardrobes.get(entry.characterId) ?? null : null;
+    const applied = applyPersonUpdates(entry.rows, raw, { wardrobe: closet, off: offRowsFor(settings, entry.kind), random });
     entry.rows = applied.rows;
-    entry.touched = true;
-    if (applied.wore?.cardItemId) {
-      entry.worn = applied.wore.cardItemId;
-      if (!hasRecipe(applied.wore)) unsorted.set(entry.key, applied.wore);
+    const form = followCard ? readFormChange(closet, raw.form) : undefined;
+    if (form !== undefined && form !== entry.form) {
+      entry.form = form;
+      changed += 1;
     }
+    entry.touched = true;
+    if (applied.wore?.cardItemId) entry.worn = applied.wore.cardItemId;
+    if (applied.learned) learned.push({ characterId: entry.characterId, ...applied.learned });
     changed += applied.changed;
     skippedLocked += applied.skippedLocked;
     if (entry.kind === "npc" && typeof raw.looks === "string" && known(raw.looks)) looks.set(entry.key, known(raw.looks));
@@ -876,21 +1209,8 @@ export function applyAgentResult(roster, result, { settings, wardrobes = new Map
     .filter((entry) => entry.kind === "card" || entry.saved || entry.here || entry.touched)
     .slice(0, LIMITS.people)
     .map((entry) =>
-      normalizePerson({ key: entry.key, name: entry.name, here: entry.here, nativeId: entry.nativeId, avatarPath: entry.avatarPath, worn: entry.worn, rows: entry.rows }),
+      normalizePerson({ key: entry.key, name: entry.name, here: entry.here, nativeId: entry.nativeId, avatarPath: entry.avatarPath, worn: entry.worn, form: entry.form, rows: entry.rows }),
     );
-  // A card outfit worn before anyone sorted it: the slots it was sorted into on this turn become its saved pieces.
-  const learned = [];
-  for (const [key, outfit] of unsorted) {
-    const rows = entries.find((entry) => entry.key === key)?.rows ?? [];
-    const slots = outfitOf(rows)?.slots;
-    if (!slots || !hasPieces(slots)) continue;
-    const recipe = {};
-    for (const { id } of SLOTS) {
-      const on = slots[id].pieces.filter((piece) => piece.state !== "off").map((piece) => ({ item: piece.item, state: "on", where: "" }));
-      if (on.length) recipe[id] = on;
-    }
-    if (Object.keys(recipe).length) learned.push({ characterId: key.slice(5), outfitId: outfit.id, slots: recipe });
-  }
   const memory = entries
     .filter((entry) => entry.kind === "npc" && entry.here)
     .map((entry) => ({

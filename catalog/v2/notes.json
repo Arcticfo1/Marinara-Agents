@@ -812,6 +812,12 @@
     "modern-character-tracker": {
       "versions": [
         {
+          "version": "0.2.2",
+          "date": "2026-12-24",
+          "notes": "- Long outfits stay whole. Descriptions were cut at 300 characters, so pieces named near the end were lost. The limit is now 1200, and 160 for one piece.\n- An outfit sorted from a cut description, or one you edit on the card, is sorted again the next time it's worn.\n- One outfit can offer choices, such as \"White shirt / Light blue shirt\". The tracker picks one each time it goes on, and not the last one again.\n- Glasses and watches stay on through a change of clothes. The old outfit's tie doesn't.\n- When the story changes a character into one of the card's **Forms**, or back, the card follows in that chat, swipes included. **Wardrobe** lists the forms with a **Change** button.\n- The tracker's model gets one line per saved outfit, so a big wardrobe costs far less. An outfit worn for the first time is sorted into slots a turn later.\n- **Wear** no longer loses an unsorted outfit when accessories were worn.",
+          "highlight": false
+        },
+        {
           "version": "0.2.1",
           "date": "2026-12-21",
           "notes": "- Fixes 0.2.0 never showing up in Marinara. The package asks to edit characters, and Marinara hides any package that does so without declaring a new enough Engine. It now declares one, so it needs Marinara Engine 2.5.3 or later. Card wardrobes still need 2.5.4.",
@@ -851,6 +857,12 @@
     },
     "modern-intimacy-tracker": {
       "versions": [
+        {
+          "version": "0.1.22",
+          "date": "2026-12-24",
+          "notes": "- Matches the long and swappable pieces in Modern Character Tracker 0.2.2 and Modern Persona Tracker 0.3.2. It reads up to 1200 characters of an outfit instead of 600, and 160 of one piece instead of 60.\n- When someone puts on a different shirt, \"White shirt: open\" no longer carries over from the last one. The same goes for any piece the last outfit listed by name.\n- A piece with a comma in it, such as \"Ivory blouse, tucked in at the waist\", is one line in the clothing list instead of two.",
+          "highlight": false
+        },
         {
           "version": "0.1.21",
           "date": "2026-12-20",
@@ -964,17 +976,17 @@
           "date": "2026-12-14",
           "notes": "- Gains shrink near the top of the bar. From Heated, everyday touch barely moves it; past the release threshold only sexual contact does. Someone who starts a scene Heated no longer reaches the edge on the way to the bedroom.\n- Responsiveness is now two settings: **Warm-up speed**, for calm to interested, and **Build-up speed**, from Heated up, blended in between. Both apply all the time, not only in a scene. A profile saved earlier uses its one value for both.\n- Outside a scene, a reply with no change for someone lets their bar cool 2 points toward their baseline, so it no longer sits at the everyday ceiling.\n- The default everyday ceiling is now 70. A profile you saved keeps its own.\n- The prompt names people where the tracker had written \"p1\" or \"p2\", and gives the full release rule only once someone is On the edge.",
           "highlight": false
-        },
-        {
-          "version": "0.1.2",
-          "date": "2026-12-14",
-          "notes": "- Rerunning the trackers on a reply no longer adds the same arousal change a second time. A rerun now starts from the state before that reply, so it replaces what the tracker wrote, supplies and last intimate included.\n- New profile setting, **How they show it**: Bold, Hints, Hidden or Flustered, plus your own words. The model reads it with the person's stage outside a scene.\n- The prompt now gives each stage a short meaning and says whether arousal is rising or cooling, still without numbers.\n- The tracker's change words now come with a guide to what each one is for, and with intimate mode off a gain is never more than \"strong\".",
-          "highlight": false
         }
       ]
     },
     "modern-persona-tracker": {
       "versions": [
+        {
+          "version": "0.3.2",
+          "date": "2026-12-24",
+          "notes": "- Long outfits stay whole. Descriptions were cut at 300 characters, so pieces named near the end were lost. The limit is now 1200, and 160 for one piece.\n- An outfit sorted from a cut description, or one you edit on the card, is sorted again the next time it's worn.\n- One outfit can offer choices, such as \"White shirt / Light blue shirt\". The tracker picks one each time it goes on, and not the last one again.\n- Glasses and watches stay on through a change of clothes. The old outfit's tie doesn't.\n- When the story changes your persona into one of the card's **Forms**, or back, the card follows in that chat, swipes included. **Wardrobe** lists the forms with a **Change** button.\n- The tracker's model gets one line per saved outfit, so a big wardrobe costs far less. A new outfit is sorted into slots a turn later.\n- **Wear** no longer loses an unsorted outfit when accessories were worn.\n- The default **Max tokens** is now 1200. Older installs may still say 600.",
+          "highlight": false
+        },
         {
           "version": "0.3.1",
           "date": "2026-12-21",

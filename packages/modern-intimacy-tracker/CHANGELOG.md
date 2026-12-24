@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.22 — 2026-12-24
+
+- Matches the long and swappable pieces in Modern Character Tracker 0.2.2 and Modern Persona Tracker 0.3.2. It reads up to 1200 characters of an outfit instead of 600, and 160 of one piece instead of 60.
+- When someone puts on a different shirt, "White shirt: open" no longer carries over from the last one. The same goes for any piece the last outfit listed by name.
+- A piece with a comma in it, such as "Ivory blouse, tucked in at the waist", is one line in the clothing list instead of two.
+
 ## 0.1.21 — 2026-12-20
 
 - Works again with Marinara Engine 2.5.4. After the update, this section kept saying the device needs Admin Access, and entering the Admin Secret didn't help: Engine 2.5.4 keeps admin access in a browser cookie, and this section's requests weren't sending what the Engine checks for it. Older Engines still work as before.

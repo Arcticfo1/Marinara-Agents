@@ -113,6 +113,22 @@ Adds `chat-write` (`setActive`) and `character-write` (`addItem`, `updateItem`).
 - Permissions added: `chat-write`, `character-write`.
 - `character-write` needs `capabilityApi` 1.819 or newer in the manifest (Engine 2.5.3 has 1.837, 2.5.4 has 1.876). Character 0.2.0 and persona 0.3.0 still declared 1.14, so the Engine dropped both catalog entries without an error. Fixed in 0.2.1 and 0.3.1; `scripts/build-modern-packages.mjs` now refuses that combination.
 
+### 2026-12-21: long outfits and Forms (character 0.2.2, persona 0.3.2)
+
+- `LIMITS.outfit` (1200) holds the one-line outfit and card descriptions; `LIMITS.item` is 160.
+- An unsorted outfit put on without slots clears the open slots and waits as `previous`. Accessories and pieces left somewhere join that text ("Also: …"). A piece in a locked slot no longer counts as a sorted outfit.
+- Modern Intimacy Tracker 0.1.22 reads outfits up to the same 1200 characters (it stopped at 600).
+- The agent writes `form` (a name, or null for the usual self). Each reply's state records `form`, starting from the card's form in the chat, so a form picked by hand carries on. `formPicks` (character) and `cardPick.formId` (persona) note what the tracker last set, for swipes. Route `POST /chats/:chatId/form` changes it from the panel.
+- 2026-12-24: `wardrobeContext` sends one line per outfit (`LIMITS.outfitLine`, 120): the card's summary, else its pieces, else the start of its text. Ten outfits with 487-character texts went from 800-1300 tokens to about 300 in the tracker's own call. The main prompt never held more than the worn one.
+- Because the agent no longer sees an unsorted outfit's text, wearing it puts the whole text on as `previous`, and the next turn sorts it. `learnedSlots` then saves the pieces, but only those the text names, and nothing when something else is worn too.
+- `writtenWithWear` merges slots written along with `wear` into the outfit's own pieces. `keptTooLittle` keeps a text for one more turn when a reply fills a single slot from a text that names several clothes, so the rest isn't lost.
+- Each saved outfit keeps `from`, a mark of the card text its pieces go with. When the text no longer matches (edited on the card, or a long one sorted before this version), `syncCardWardrobe` drops the pieces and the outfit is sorted again when next worn. Text the tracker wrote itself always matches.
+- 2026-12-24, choices: a saved piece written "White shirt / Light blue shirt" (spaces around the slash) stands for several. The tracker's code settles it when the outfit goes on, not the model: what the story names, else what is on when the outfit is already worn, else a random option that isn't the last pick (`picked` on the stored outfit). "No tie" is an option that means none. Options in a card's text are sorted into the same form; if the model writes just one of them, the pieces are worn but not saved, so the text is sorted again next time. Saving worn clothes over an outfit keeps its choices. A choice typed into what is worn is settled when the main prompt is built.
+- Accessories: ones that came with the outfit taken off go with it (its tie); others, such as glasses, stay on. Before, an outfit with accessories of its own replaced them all.
+- Pictures follow the card's outfit, so they can't show which option was picked. Looks that must match a picture need outfits of their own.
+- Two pieces count as the same only when the garment matches too (`sameGarment`), not just most of the words: a black leather belt was taken for black leather gloves, which then went missing. A piece named along with `wear` takes the place of one of the same kind, joins the accessories, or replaces the slot.
+- Intimacy tracker: a change such as "White shirt: open" ends when the last outfit listed that piece by name and the new one doesn't (`pieceGone`). The model's own wording and prose outfits are never judged, so a half-undressed state isn't lost to a renamed piece.
+
 ## Engine checks (2026-12-21, Engine 2.5.4 c917bd8)
 
 - **Timing.** Cards are dressed when the Engine loads them for a chat (`projectCardForChat` in characters.storage), before package prompt context runs. A switch made after a reply shows from the next turn.

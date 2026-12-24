@@ -36,19 +36,21 @@
    * The garments in an outfit written by the persona or character tracker, such as "White shirt (open); trousers.
    * Off: tie (on the floor); jacket" or the older "Silver watch. Removed: white dress shirt (on nightstand)". Each comes
    * back with the state the text gives it (on, off, open, pushed aside, half off) and, for a piece that's off, where.
-   * An "Off:" or "Removed:" label covers the rest of its sentence.
+   * An "Off:" or "Removed:" label covers the rest of its sentence. Commas part the pieces only in a text without
+   * semicolons: "Ivory blouse, tucked in at the waist; black skirt" is two pieces.
    */
   function outfitGarments(text) {
     const garments = [];
+    const between = String(text ?? "").includes(";") ? /;(?![^()]*\))/u : /,(?![^()]*\))/u;
     for (const sentence of String(text ?? "").split(/\n|\.\s+/u)) {
       let rest = sentence.trim();
       const removedSentence = REMOVED_LABEL.test(rest);
       rest = rest.replace(REMOVED_LABEL, "").replace(LEAD_LABEL, "");
-      for (const part of rest.split(/[;,](?![^()]*\))/u)) {
+      for (const part of rest.split(between)) {
         const note = (/\(([^)]*)\)/u.exec(part)?.[1] ?? "").trim();
         const removed = removedSentence || /\bremoved\b/iu.test(note);
         const worn = removed ? null : OVERLAY_STATES.find((state) => state !== "off" && new RegExp(`\\b${state}\\b`, "iu").test(note.replace(/-/gu, " ")));
-        const name = part.replace(/\([^)]*\)/gu, "").replace(/[.\s]+$/u, "").trim().slice(0, 60);
+        const name = part.replace(/\([^)]*\)/gu, "").replace(/[.\s]+$/u, "").trim().slice(0, 160);
         if (!name || !wordsOf(name).length || garments.some((garment) => garment.name.toLowerCase() === name.toLowerCase())) continue;
         const where = removed ? note.replace(/^removed\b[,;:]?\s*/iu, "").trim().slice(0, 60) : "";
         garments.push({ name, state: removed ? "off" : worn ?? "on", where, removed });
@@ -921,7 +923,7 @@
         list.append(el("div", { class: "clothing-row" },
           row.fromOutfit
             ? el("span", { class: "small", text: row.name })
-            : el("input", { type: "text", maxLength: 60, value: row.name, "aria-label": "Clothing item", on: { input: () => this.markDirty(), change: (event) => { row.name = event.target.value; row.overlayItem = null; save(); } } }),
+            : el("input", { type: "text", maxLength: 160, value: row.name, "aria-label": "Clothing item", on: { input: () => this.markDirty(), change: (event) => { row.name = event.target.value; row.overlayItem = null; save(); } } }),
           state,
           row.fromOutfit
             ? el("button", {
@@ -961,7 +963,7 @@
       }
       const addId = `clothing:${person.key}`;
       const draft = (this._drafts.overlay[person.key] ??= { item: "", state: "off", where: "" });
-      const item = el("input", { type: "text", placeholder: "Item", maxLength: 60, value: draft.item, "aria-label": "New clothing item", on: { input: (event) => { draft.item = event.target.value; this.markDirty(); } } });
+      const item = el("input", { type: "text", placeholder: "Item", maxLength: 160, value: draft.item, "aria-label": "New clothing item", on: { input: (event) => { draft.item = event.target.value; this.markDirty(); } } });
       const stateSelect = el("select", { "aria-label": "New item's state", on: { change: (event) => { draft.state = event.target.value; } } });
       for (const option of CLOTHING_STATES) stateSelect.append(el("option", { value: option, text: option, selected: draft.state === option }));
       const where = el("input", { type: "text", placeholder: "Where it is (optional)", maxLength: 60, value: draft.where, "aria-label": "Where the new item is", on: { input: (event) => { draft.where = event.target.value; this.markDirty(); } } });

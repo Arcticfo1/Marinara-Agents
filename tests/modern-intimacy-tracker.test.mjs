@@ -1,8 +1,8 @@
 // Run with: node --test tests/modern-intimacy-tracker.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
-  DEFAULT_PROFILE,
   advanceState,
   agentContext,
   anchorEdits,
@@ -11,34 +11,37 @@ import {
   applySharedChanges,
   arousalStage,
   calendarClock,
-  clockBefore,
   changePoints,
-  clockFrom,
+  characterTrackerPeople,
   chatIntimate,
+  clockBefore,
+  clockFrom,
   clockFromText,
   collapseIntimate,
   currentAnchor,
+  DEFAULT_PROFILE,
   elapsedMinutes,
   emptyChatState,
   emptyPerson,
   hasSource,
   isSeparate,
+  minutesAgo,
+  minutesSince,
+  normalizeOverlay,
   normalizeProfile,
+  passTime,
   peopleRefs,
   personaRows,
   promptBlock,
   reconcileDropped,
   reconcileOverlay,
   releaseFatigue,
-  roundFactor,
-  minutesAgo,
-  minutesSince,
-  passTime,
   replayEdits,
-  responsivenessAt,
   resolveChatState,
   resolveShared,
   resolveTurnBase,
+  responsivenessAt,
+  roundFactor,
   writeChatState,
 } from "../packages/modern-intimacy-tracker/core.mjs";
 import { activate } from "../packages/modern-intimacy-tracker/server.mjs";
@@ -1166,4 +1169,48 @@ test("server: without Modern Character Tracker, the panel shows the built-in tra
     text: "Grey hoodie; jeans",
     source: "Character Tracker",
   });
+});
+
+test("a long outfit is read to its end, so a piece named last still counts", () => {
+  const outfit = `${"Opaque ivory blouse with folded sleeves; ".repeat(20)}ivory lace bra`;
+  assert.ok(outfit.length > 800 && outfit.length < 1200);
+  const rows = [{ id: "outfit", value: outfit }];
+  const messages = [msg("a1", "assistant")];
+  const data = { states: { "a1:0": { rows, people: [{ key: "char:c", name: "Celeste", here: true, rows }] } } };
+  assert.equal(personaRows(data, messages).outfit, outfit);
+  assert.equal(characterTrackerPeople(data, messages).get("char:c").outfit, outfit);
+  const overlay = [{ item: "ivory lace bra", state: "off", where: "on the floor" }];
+  assert.equal(reconcileOverlay(overlay, outfit).length, 1);
+});
+
+test("a change to a piece ends when the outfit that listed it by name is swapped for another", () => {
+  const change = (item, extra = {}) => [{ item, state: "open", where: "", ...extra }];
+  const left = (item, before, now, extra) => reconcileOverlay(change(item, extra), now, before).length;
+  const suit = "Charcoal suit jacket; White shirt (open); Charcoal suit trousers. Off: Navy tie (on the chair)";
+  assert.equal(left("White shirt", suit, suit), 1);
+  assert.equal(left("White shirt", suit, "Charcoal suit jacket; Light blue shirt; Charcoal suit trousers"), 0, "another shirt is on");
+  assert.equal(left("Navy tie", suit, "Charcoal suit jacket; White shirt; Burgundy tie"), 0);
+  assert.equal(left("White shirt", suit, "Grey hoodie and black shorts."), 0, "a new outfit that isn't sorted yet");
+  assert.equal(left("White shirt", suit, "Charcoal suit jacket; White dress shirt"), 1, "the same piece, named in more detail");
+  // The model's own wording, prose and the author's pieces are left alone.
+  assert.equal(left("Crisp office shirt", suit, "Charcoal suit jacket; Light blue shirt"), 1);
+  assert.equal(left("matching panties", "An ivory lace bra and matching panties.", "Ivory lace bra; Ivory lace panties"), 1);
+  assert.equal(left("White shirt", suit, "Light blue shirt; jeans", { added: true }), 1);
+  assert.deepEqual(reconcileDropped(["White shirt"], "Light blue shirt; jeans", suit), []);
+  const long = "Opaque ivory blouse, tucked in at the waist, top two buttons undone, sleeves folded back to mid-forearm";
+  assert.equal(normalizeOverlay(change(long))[0].item, long);
+});
+
+test("the panel lists a piece with commas once, and still splits an older comma list", async () => {
+  const source = await readFile(new URL("../packages/modern-intimacy-tracker/client.js", import.meta.url), "utf8");
+  const from = source.indexOf("  const REMOVED_LABEL");
+  const to = source.indexOf("  /** Which garment an overlay entry belongs to");
+  assert.ok(from > 0 && to > from);
+  const garments = new Function(`const OVERLAY_STATES = ["off", "open", "pushed aside", "half off"];\n${source.slice(from, to)}\nreturn outfitGarments;`)();
+  assert.deepEqual(garments("Ivory blouse, tucked in at the waist (open); Black skirt. Off: Coat, navy wool (on the peg)").map(({ name, state, where }) => [name, state, where]), [
+    ["Ivory blouse, tucked in at the waist", "open", ""],
+    ["Black skirt", "on", ""],
+    ["Coat, navy wool", "off", "on the peg"],
+  ]);
+  assert.deepEqual(garments("Denim jacket, jeans, boots").map((garment) => garment.name), ["Denim jacket", "jeans", "boots"]);
 });
