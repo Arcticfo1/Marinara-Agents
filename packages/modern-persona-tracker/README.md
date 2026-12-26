@@ -1,6 +1,6 @@
 # Modern Persona Tracker
 
-Keeps track of your persona's physical state in Roleplay chats and gives it to the model every turn. It tracks the **Outfit**, piece by piece in clothing slots, plus **Condition**, **Sleep & food**, **Doing right now**, **Carrying** and **Unanswered messages**. A **wardrobe** keeps saved outfits for each persona. The section opens with your persona's picture and name. You can add your own rows, such as Mood, Money or Notes, and the model reads those too.
+Keeps track of your persona's physical state in Roleplay chats and gives it to the model every turn. It tracks the **Outfit**, piece by piece in clothing slots, plus **Condition**, **Sleep** and **Food** bars, **Doing right now**, **Carrying** and **Unanswered messages**. A **wardrobe** keeps saved outfits for each persona. The section opens with your persona's picture and name. You can add your own rows, such as Mood, Money or Notes, and the model reads those too.
 
 ## Set up a chat
 
@@ -23,6 +23,37 @@ It needs no other tracker. Its rows go into the prompt on their own.
 - Tracker rows that are on always show, even when empty. An empty row isn't sent to the model.
 - Phones, keys, wallets and bags go in **Carrying**, not **Outfit**.
 - The tracker never records your persona's thoughts, mood or decisions. Keep a **Mood** row yourself if you want one.
+
+## Sleep and food
+
+Two bars, **Sleep** and **Food**, run down as story time passes. Each has five stages:
+
+| Bar | Stages |
+| --- | --- |
+| Sleep | Rested, Fine, Tired, Worn out, Exhausted |
+| Food | Full, Fine, Hungry, Very hungry, Starving |
+
+- **The clock** is Modern Calendar's, or World State's in a chat without it. With neither, the bars move only when the story shows sleep or food, or when you drag them.
+- **The tracker's model only reports events**: your persona slept, stayed up, or ate a snack, a meal or a big meal. The tracker works out the bars itself. Coffee doesn't count.
+- **Drag** a bar to set it, or **lock** it so time and the story stop moving it. Each reply and swipe keeps its own bars. The × turns both off.
+- **Time skips:** when 4 or more story hours pass at once and the chat says nothing about sleep or food, your persona slept and ate as usual. "She was up all night" still counts.
+
+Open **Sleep and food settings** under the bars to fit them to your persona. The settings are shared by every chat with that persona.
+
+| Setting | What it does | Starts at |
+| --- | --- | --- |
+| Sleep needed | Someone who does well on 5 hours isn't worn out after a 5-hour night | 8 hours |
+| Usual bedtime | When a night is assumed in a time skip, and where the bar starts | 23:00 |
+| Hungry after | Hours from a full stomach to Hungry | 5 hours |
+| How it shows | Your words, added to what the main model reads, such as "goes quiet, denies it" | empty |
+| The model reads | Nothing, only when it's bad (from Worn out or Very hungry), or when it starts to show (from Tired or Hungry) | only when it's bad |
+| Eats and sleeps normally in time skips | Clear it for someone who wouldn't | on |
+
+**What the main model reads:** nothing while your persona is fine. Otherwise one short line without causes, such as `Worn out: goes quiet, denies it`. It goes in for three replies after a stage changes, then stops, so characters don't fuss over it in every message. Exhausted and Starving stay in. The panel shows the current line under the bars.
+
+**Condition** no longer holds tiredness, hunger or caffeine, so they can't come back through that row. A card or lorebook that describes bad sleep or skipped meals still reaches the model; trim it there if the fussing goes on.
+
+Marinara's own Persona Stats can keep Energy and Satiety bars. Use one or the other.
 
 ## Outfit
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-26
+
+- **Sleep & food** is now two bars, Sleep and Food. They run down with story time, from Modern Calendar's clock or World State's. You can drag or lock each one, and swipes restore them.
+- Settings for your persona, shared by its chats: hours of sleep needed, usual bedtime, how soon they get hungry, how it shows and what the main model reads.
+- The main model reads far less about tiredness: nothing while someone is fine, then one short line without causes for three replies after a change. Exhausted and Starving stay in.
+- **Condition** no longer holds tiredness, hunger or caffeine. Caffeine isn't tracked any more.
+- Old text in Sleep & food isn't carried over. The bars start at what is normal for the time of day.
+- If you changed this tracker's prompt, reset it to the default. The bars can't read the old one's answers.
+
 ## 0.3.2 — 2026-12-24
 
 - Long outfits stay whole. Descriptions were cut at 300 characters, so pieces named near the end were lost. The limit is now 1200, and 160 for one piece.

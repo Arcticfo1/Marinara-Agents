@@ -7,10 +7,13 @@
 //
 // The clothing slots, pieces and wardrobe are the persona tracker's, so both trackers describe clothes the same way.
 
+import { normalizeBars, readReport, reportedText, tellBars, withoutRest } from "./bars.mjs";
+
 export const PACKAGE_ID = "modern-character-tracker";
 export const STATE_DOCUMENT_KIND = "modern-character-tracker-state";
 export const WARDROBE_DOCUMENT_KIND = "modern-character-tracker-wardrobe";
 export const MEMORY_DOCUMENT_KIND = "modern-character-tracker-memory";
+export const NEEDS_DOCUMENT_KIND = "modern-character-tracker-needs";
 export const STATE_SCHEMA_VERSION = 1;
 export const BASE_ANCHOR = "base";
 
@@ -195,7 +198,9 @@ export function normalizeSettings(raw) {
     if (!Array.isArray(list)) return [...fallback];
     return AGENT_ROWS.map(({ id }) => id).filter((id) => list.includes(id));
   };
-  return { off: { card: pick(raw?.off?.card, DEFAULT_OFF.card), npc: pick(raw?.off?.npc, DEFAULT_OFF.npc) }, followCardOutfit: raw?.followCardOutfit !== false };
+  // Minor NPCs have no sleep and food bars, so that row is always off for them.
+  const npc = pick(raw?.off?.npc, DEFAULT_OFF.npc);
+  return { off: { card: pick(raw?.off?.card, DEFAULT_OFF.card), npc: npc.includes("rest") ? npc : pick([...npc, "rest"], []) }, followCardOutfit: raw?.followCardOutfit !== false };
 }
 
 export const offRowsFor = (settings, kind) => new Set(normalizeSettings(settings).off[kind === "npc" ? "npc" : "card"]);
@@ -300,6 +305,12 @@ export function normalizeRows(input) {
       rows.push(outfitRow(normalizeSlots(raw.slots), raw.previous));
       continue;
     }
+    if (id === "rest") {
+      // Versions before 0.3.0 kept text here. It isn't carried over: the bars start at what is normal for the time of day.
+      const bars = normalizeBars(raw.bars);
+      rows.push({ id, label: AGENT_LABELS.get(id), value: bars ? clean(raw.value).slice(0, LIMITS.label) : "", owner: "agent", locked: false, bars });
+      continue;
+    }
     const label = agentRow ? AGENT_LABELS.get(id) : clean(raw.label);
     if (!label) fail("A row needs a name.");
     if (label.length > LIMITS.label) fail(`Row name "${label.slice(0, 20)}…" is longer than ${LIMITS.label} characters.`);
@@ -321,12 +332,31 @@ function rowOrder(row) {
 export function withAgentRows(rows, off = new Set()) {
   const present = new Set(rows.map((row) => row.id));
   const missing = AGENT_ROWS.filter(({ id }) => !present.has(id)).map(({ id, label }) =>
-    id === "outfit" ? outfitRow(emptySlots(), "") : { id, label, value: "", owner: "agent", locked: false },
+    id === "outfit" ? outfitRow(emptySlots(), "") : { id, label, value: "", owner: "agent", locked: false, ...(id === "rest" ? { bars: null } : {}) },
   );
   return [...rows, ...missing].filter((row) => row.owner !== "agent" || !off.has(row.id)).sort((left, right) => rowOrder(left) - rowOrder(right));
 }
 
 export const outfitOf = (rows) => rows.find((row) => row.id === "outfit") ?? null;
+
+/**
+ * Rows whose Sleep & food row holds its bars. `next` turns the stored bars, or null, into this reply's, and `textOf` gives
+ * the row's text for other packages. The first time, tiredness and hunger leave Condition: the bars cover them now.
+ */
+export function withBars(rows, next, textOf) {
+  const all = withAgentRows(rows);
+  const rest = all.find((row) => row.id === "rest");
+  if ((rows.length >= LIMITS.rows && !restOf(rows))) return rows;
+  const bars = next(rest.bars);
+  const filled = { ...rest, bars, value: textOf(bars) };
+  const settled = rows.map((row) => {
+    if (row.id === "rest") return filled;
+    return row.id === "condition" && !rest.bars && !row.locked ? { ...row, value: withoutRest(row.value) } : row;
+  });
+  return (settled.includes(filled) ? settled : [...settled, filled]).sort((left, right) => rowOrder(left) - rowOrder(right));
+}
+
+export const restOf = (rows) => rows.find((row) => row.id === "rest") ?? null;
 
 // ── People ──
 
@@ -844,7 +874,7 @@ export function wearInRows(rows, outfit, wardrobe = null) {
 }
 
 /** Empty tracker rows aren't stored, so a person's record stays small. */
-const keepRow = (row) => row.owner === "user" || row.locked || Boolean(row.value) || (row.id === "outfit" && (hasPieces(row.slots) || Boolean(row.previous) || SLOTS.some(({ id }) => row.slots[id].off || row.slots[id].locked)));
+const keepRow = (row) => row.owner === "user" || row.locked || Boolean(row.value) || Boolean(row.bars) || (row.id === "outfit" && (hasPieces(row.slots) || Boolean(row.previous) || SLOTS.some(({ id }) => row.slots[id].off || row.slots[id].locked)));
 
 /**
  * Apply one person's agent changes to their rows. Only tracker keys are accepted; locked rows and slots, and rows the
@@ -859,8 +889,17 @@ export function applyPersonUpdates(rows, updates, { wardrobe = null, off = new S
   if (!isRecord(updates)) return { rows: next.filter(keepRow), changed, skippedLocked, wore, learned };
   for (const [key, raw] of Object.entries(updates)) {
     if (!AGENT_ROW_IDS.has(key) || key === "outfit" || off.has(key)) continue;
+    if (key === "rest") {
+      const row = restOf(next);
+      const bars = row.bars ? tellBars(row.bars, readReport(raw)) : null;
+      if (bars && JSON.stringify(bars) !== JSON.stringify(row.bars)) {
+        row.bars = bars;
+        changed += 1;
+      }
+      continue;
+    }
     if (typeof raw !== "string") continue;
-    let value = raw.trim().slice(0, key === "thoughts" ? LIMITS.thoughts : LIMITS.value);
+    let value = (key === "condition" ? withoutRest(raw) : raw).trim().slice(0, key === "thoughts" ? LIMITS.thoughts : LIMITS.value);
     if (NOT_ESTABLISHED.test(value)) value = "";
     const existing = next.find((row) => row.id === key);
     if (existing.locked) {
@@ -1107,6 +1146,8 @@ export function agentContext(roster, { settings, wardrobes = new Map(), cardText
         }
         previousOutfit = row.previous;
         if (!hasPieces(row.slots) && !previousOutfit) previousOutfit = (entry.kind === "card" && clean(wardrobes.get(entry.characterId)?.wornText)) || known(entry.native?.outfit);
+      } else if (row.id === "rest") {
+        own.rest = { counted: reportedText(row.bars) };
       } else if (row.owner === "agent") {
         own[row.id] = row.value || "Not established";
         if (row.locked) locked.push(row.id);
@@ -1241,9 +1282,10 @@ const sentence = (value) => clean(value).replace(/[.;\s]+$/u, "");
 
 /**
  * The block the main model reads each turn, or null. `present` is the set of keys in the scene. Thoughts go only to
- * the character who speaks when one card character answers in a chat with several; otherwise everyone's are sent.
+ * the character who speaks when one card character answers in a chat with several; otherwise everyone's are sent. The
+ * same goes for `rest`, what the model hears about sleep and food by person key, such as "worn out: goes quiet".
  */
-export function promptBlock({ people = [], present, memory = emptyMemory(), mentioned = [], targetIds = [], cardCount = 0, settings, wrapFormat } = {}) {
+export function promptBlock({ people = [], rest = new Map(), present, memory = emptyMemory(), mentioned = [], targetIds = [], cardCount = 0, settings, wrapFormat } = {}) {
   const remembered = new Map(normalizeMemory(memory).people.map((entry) => [entry.key, entry]));
   const privateTo = Array.isArray(targetIds) && targetIds.length === 1 && cardCount > 1 ? targetIds[0] : null;
   const blocks = [];
@@ -1254,6 +1296,11 @@ export function promptBlock({ people = [], present, memory = emptyMemory(), ment
     if (person.kind === "npc" && remembered.get(person.key)?.looks) lines.push(`Looks: ${sentence(remembered.get(person.key).looks)}`);
     for (const row of person.rows) {
       if (row.owner === "agent" && off.has(row.id)) continue;
+      if (row.id === "rest") {
+        const text = rest.get(person.key);
+        if (text && !(privateTo && person.characterId !== privateTo)) lines.push(`${text[0].toUpperCase()}${text.slice(1)}`);
+        continue;
+      }
       const value = known(row.value);
       if (!value) continue;
       if (row.id === "thoughts") {

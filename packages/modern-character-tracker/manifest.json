@@ -10,8 +10,8 @@
   },
   "id": "modern-character-tracker",
   "name": "Modern Character Tracker",
-  "version": "0.2.2",
-  "description": "Keeps each character's outfit piece by piece, condition, sleep and meals, activity, belongings and private thoughts, with a wardrobe for each card and a memory of minor NPCs, and gives them to the model every turn. Pairs with the built-in Character Tracker. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
+  "version": "0.3.0",
+  "description": "Keeps each character's outfit piece by piece, condition, sleep and food bars, activity, belongings and private thoughts, with a wardrobe for each card and a memory of minor NPCs, and gives them to the model every turn. Pairs with the built-in Character Tracker. Add the Agent in Chat Settings → Agents → Tracker Agents for Roleplay mode.",
   "engine": {
     "min": "2.5.0",
     "maxExclusive": "3.0.0"
@@ -33,23 +33,28 @@
   "files": [
     {
       "path": "agents.json",
-      "sha256": "d91d70d717095d3cd640fb151e3038deef1773acd5d687c93e688422a6500a81",
-      "bytes": 8891
+      "sha256": "99dce27bf1dc35e82a32f546e65fe5060629fe0c0ca9276ab15b458ff2022bf2",
+      "bytes": 10078
     },
     {
       "path": "server.mjs",
-      "sha256": "728bcf2ecec1ea08e088600124e549bb6db632d76a4d596bfa73111494ff960f",
-      "bytes": 42960
+      "sha256": "e674149ee6e898d9d8c70bf9f257dfb076d4730d4879f2ae7337663d48874efa",
+      "bytes": 50396
     },
     {
       "path": "core.mjs",
-      "sha256": "e587b33bdd8ec3ec4322a3d8c5f6204feb0779fc196d3c9192957c71a2cc3c30",
-      "bytes": 64420
+      "sha256": "bc01c05bdf34f0b012f88de90bfe8f167a6389b6c1cd92c9f8bcdd1c5f81ce0f",
+      "bytes": 66891
+    },
+    {
+      "path": "bars.mjs",
+      "sha256": "1b4dfbe97f0fb22d6b276bee235d5bb94e9db1b6cb61828495d605b585eaf9e4",
+      "bytes": 19694
     },
     {
       "path": "client.js",
-      "sha256": "4fecaa6352a53fb79c1da353cb8566638b3fc3227529cb29604c60502f15a7e0",
-      "bytes": 78424
+      "sha256": "a5948fcdf1d155a1cc436ee300f44b7c7022503afd14107db7a19a1f45eb70ad",
+      "bytes": 90628
     }
   ],
   "permissions": [

@@ -4,9 +4,12 @@
 // message, or "base" before the first reply. The current rows are the newest reply on the visible path
 // that has a saved set, so a new swipe starts from the reply before it, as the Engine's own trackers do.
 
+import { normalizeBars, readReport, reportedText, tellBars, withoutRest } from "./bars.mjs";
+
 export const PACKAGE_ID = "modern-persona-tracker";
 export const STATE_DOCUMENT_KIND = "modern-persona-tracker-state";
 export const WARDROBE_DOCUMENT_KIND = "modern-persona-tracker-wardrobe";
+export const NEEDS_DOCUMENT_KIND = "modern-persona-tracker-needs";
 export const STATE_SCHEMA_VERSION = 2;
 export const BASE_ANCHOR = "base";
 
@@ -221,6 +224,12 @@ export function normalizeRows(input) {
         fail(`The value of Outfit is longer than ${LIMITS.outfit} characters.`);
       }
       rows.push(outfitRow(normalizeSlots(raw.slots), previous, raw.off === true));
+      continue;
+    }
+    if (id === "rest") {
+      // Versions before 0.4.0 kept text here. It isn't carried over: the bars start at what is normal for the time of day.
+      const bars = raw.off === true ? null : normalizeBars(raw.bars);
+      rows.push({ id, label: AGENT_LABELS.get(id), value: bars ? clean(raw.value).slice(0, LIMITS.label) : "", owner: "agent", locked: false, off: raw.off === true, bars });
       continue;
     }
     const label = agentRow ? AGENT_LABELS.get(id) : clean(raw.label);
@@ -481,8 +490,17 @@ export function applyAgentUpdates(rows, updates, wardrobe = null, random = Math.
   let learned = null;
   for (const [key, raw] of Object.entries(updates)) {
     if (!AGENT_ROW_IDS.has(key) || key === "outfit") continue; // A model's extra key is ignored, never stored.
+    if (key === "rest") {
+      const row = restOf(next);
+      const bars = row?.bars ? tellBars(row.bars, readReport(raw)) : null;
+      if (bars && bars !== row.bars && JSON.stringify(bars) !== JSON.stringify(row.bars)) {
+        row.bars = bars;
+        changed += 1;
+      }
+      continue;
+    }
     if (typeof raw !== "string") continue;
-    let value = raw.trim().slice(0, LIMITS.value);
+    let value = (key === "condition" ? withoutRest(raw) : raw).trim().slice(0, LIMITS.value);
     if (NOT_ESTABLISHED.test(value)) value = ""; // Stored empty; the panel shows "Not established" as a hint.
     const existing = next.find((row) => row.id === key);
     if (existing?.off) continue;
@@ -610,10 +628,29 @@ export function withAgentRows(rows) {
   const missing = AGENT_ROWS.filter(({ id }) => !present.has(id)).map(({ id, label }) =>
     id === "outfit"
       ? outfitRow(emptySlots(), "", false)
-      : { id, label, value: "", owner: "agent", locked: false, off: false },
+      : { id, label, value: "", owner: "agent", locked: false, off: false, ...(id === "rest" ? { bars: null } : {}) },
   );
   return [...rows, ...missing].sort((left, right) => rowOrder(left) - rowOrder(right));
 }
+
+/**
+ * Rows whose Sleep & food row holds its bars. `next` turns the stored bars, or null, into this reply's, and `textOf` gives
+ * the row's text for other packages. The first time, tiredness and hunger leave Condition: the bars cover them now.
+ */
+export function withBars(rows, next, textOf) {
+  const all = withAgentRows(rows);
+  const rest = all.find((row) => row.id === "rest");
+  if (rest.off || (rows.length >= LIMITS.rows && !restOf(rows))) return rows;
+  const bars = next(rest.bars);
+  const filled = { ...rest, bars, value: textOf(bars) };
+  const settled = rows.map((row) => {
+    if (row.id === "rest") return filled;
+    return row.id === "condition" && !rest.bars && !row.locked ? { ...row, value: withoutRest(row.value) } : row;
+  });
+  return (settled.includes(filled) ? settled : [...settled, filled]).sort((left, right) => rowOrder(left) - rowOrder(right));
+}
+
+export const restOf = (rows) => rows.find((row) => row.id === "rest") ?? null;
 
 // ── Wardrobe: saved outfits and pieces, one set per persona, shared by every chat. Only the author changes it. ──
 
@@ -899,6 +936,8 @@ export function agentContext(rows, personaName, wardrobe = null) {
         if (slot.locked) locked.push(id);
       }
       previousOutfit = row.previous || (hasPieces(row.slots) ? "" : clean(wardrobe?.wornText));
+    } else if (row.id === "rest") {
+      own.rest = { counted: reportedText(row.bars) };
     } else if (row.owner === "agent") {
       own[row.id] = row.value || "Not established";
       if (row.locked) locked.push(row.id);
@@ -917,13 +956,16 @@ export function agentContext(rows, personaName, wardrobe = null) {
   };
 }
 
-/** The block the main model reads each turn, or null when there is nothing worth sending. */
-export function promptBlock(rows, { personaName, wrapFormat } = {}) {
-  const lines = rows
-    .filter((row) => !row.off && row.value && !NOT_ESTABLISHED.test(row.value))
-    .map((row) => `${row.label}: ${clean(row.value)}`);
-  if (lines.length === 0) return null;
+/**
+ * The block the main model reads each turn, or null when there is nothing worth sending. `rest` is what it hears about
+ * sleep and food, such as "worn out: goes quiet"; most replies it is empty, so nobody has anything to worry about.
+ */
+export function promptBlock(rows, { personaName, wrapFormat, rest = "" } = {}) {
   const who = clean(personaName) || "the player's persona";
+  const lines = rows
+    .filter((row) => !row.off && (row.id === "rest" ? rest : row.value && !NOT_ESTABLISHED.test(row.value)))
+    .map((row) => (row.id === "rest" ? `${who[0].toUpperCase()}${who.slice(1)} is ${rest}.` : `${row.label}: ${clean(row.value)}`));
+  if (lines.length === 0) return null;
   const heading = `Current physical state of ${who}, the player's character. Where it differs from an outfit in the persona's description or in the current wardrobe, this is newer and wins:`;
   if (wrapFormat === "markdown") return `## Persona state\n${heading}\n${lines.join("\n")}`;
   if (wrapFormat === "none") return `${heading}\n${lines.join("\n")}`;

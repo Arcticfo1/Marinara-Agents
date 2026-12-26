@@ -1,6 +1,6 @@
 # Modern Character Tracker
 
-Keeps track of the characters in your Roleplay chats and gives their state to the model every turn. For each character it tracks the **Outfit**, piece by piece in clothing slots, plus **Condition**, **Sleep & food**, **Doing right now**, **Carrying** and private **Thoughts**. Each character card gets a **wardrobe** of saved outfits. Minor NPCs get a short entry, and the story **remembers** how they look, so someone who comes back looks the same. It works like Modern Persona Tracker, for everyone except your persona.
+Keeps track of the characters in your Roleplay chats and gives their state to the model every turn. For each character it tracks the **Outfit**, piece by piece in clothing slots, plus **Condition**, **Sleep** and **Food** bars, **Doing right now**, **Carrying** and private **Thoughts**. Each character card gets a **wardrobe** of saved outfits. Minor NPCs get a short entry, and the story **remembers** how they look, so someone who comes back looks the same. It works like Modern Persona Tracker, for everyone except your persona.
 
 It works alongside Marinara's built-in **Character Tracker**. The built-in tracker still decides who is in the scene, because other parts of Marinara use that list: group chats that pick who's present, lorebooks, memory and other agents' context. With the prompt below it keeps only names, emoji and mood. This tracker takes over looks, clothes, belongings, condition and thoughts.
 
@@ -42,9 +42,42 @@ To keep HP, MP and other stats, for example for combat, replace rule 4 with: `4.
 | Any row you add to a character | You only. The tracker reads it as context and never changes it | Rename, edit, lock, delete |
 
 - **Lock** a row or a clothing slot to stop the tracker from changing it, for that character only.
-- **Turn off** a tracker row with its × button. It turns off for every card character in the chat, or for every NPC, since the two have separate sets. Turned-off rows are listed at the bottom of the section; select one to turn it back on. New chats start with Unanswered messages off for card characters, and Sleep & food, Carrying and Unanswered messages off for NPCs.
+- **Turn off** a tracker row with its × button. It turns off for every card character in the chat, or for every NPC, since the two have separate sets. Turned-off rows are listed at the bottom of the section; select one to turn it back on. New chats start with Unanswered messages off for card characters, and Carrying and Unanswered messages off for NPCs. NPCs have no Sleep & food bars.
 - Each reply and each swipe keeps its own state. Swiping to a different reply shows the state saved with it. Your edits apply to the newest reply.
 - There's no Mood row. Mood stays with the built-in tracker.
+
+## Sleep and food
+
+Two bars, **Sleep** and **Food**, run down as story time passes. Each has five stages:
+
+| Bar | Stages |
+| --- | --- |
+| Sleep | Rested, Fine, Tired, Worn out, Exhausted |
+| Food | Full, Fine, Hungry, Very hungry, Starving |
+
+- **The clock** is Modern Calendar's, or World State's in a chat without it. With neither, the bars move only when the story shows sleep or food, or when you drag them.
+- **The tracker's model only reports events**: a character slept, stayed up, or ate a snack, a meal or a big meal. The tracker works out the bars itself. Coffee doesn't count.
+- **Drag** a bar to set it, or **lock** it so time and the story stop moving it. Each reply and swipe keeps its own bars. The × turns both off for every card character in the chat.
+- **Time skips:** when 4 or more story hours pass at once and the chat says nothing about sleep or food, a character slept and ate as usual. "She was up all night" still counts.
+
+Open **Sleep and food settings** under the bars to fit them to each character. The settings are shared by every chat with that card.
+
+| Setting | What it does | Starts at |
+| --- | --- | --- |
+| Sleep needed | Someone who does well on 5 hours isn't worn out after a 5-hour night | 8 hours |
+| Usual bedtime | When a night is assumed in a time skip, and where the bar starts | 23:00 |
+| Hungry after | Hours from a full stomach to Hungry | 5 hours |
+| How it shows | Your words, added to what the main model reads, such as "goes quiet, denies it" | empty |
+| The model reads | Nothing, only when it's bad (from Worn out or Very hungry), or when it starts to show (from Tired or Hungry) | when it starts to show |
+| Eats and sleeps normally in time skips | Clear it for someone who wouldn't | on |
+
+**What the main model reads:** nothing while a character is fine. Otherwise one short line without causes, such as `Worn out: goes quiet, denies it`. It goes in for three replies after a stage changes, then stops, so characters don't fuss over it in every message. Exhausted and Starving stay in. The panel shows the current line under the bars. When one character answers in a chat with several, only that character reads their own line, as with Thoughts.
+
+**Condition** no longer holds tiredness, hunger or caffeine, so they can't come back through that row. A card or lorebook that describes bad sleep or skipped meals still reaches the model; trim it there if the fussing goes on.
+
+Marinara's own Persona Stats can keep Energy and Satiety bars. Use one or the other.
+
+Only card characters have these bars. While someone is out of the scene, they sleep and eat as usual.
 
 ## Thoughts
 

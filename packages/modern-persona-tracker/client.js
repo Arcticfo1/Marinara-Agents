@@ -232,7 +232,162 @@
     .saved-piece .chip { border: 0; }
     .saved-piece .icon-button { width: 1.5rem; height: 1.5rem; }
     @media (pointer: coarse) { .saved-piece .icon-button { width: 2.25rem; height: 2.25rem; } }
+    .bars { container-type: inline-size; display: grid; gap: 0.25rem; border-radius: var(--radius-sm, 0.5rem); padding: 0.375rem 0.5rem;
+      background: color-mix(in oklab, var(--muted, #27272a) 22%, transparent); }
+    .bar { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 5.25rem auto; gap: 0.375rem; align-items: center;
+      font-size: calc(0.8125rem * var(--tracker-panel-font-scale, 1)); }
+    .bar input[type="range"] { min-width: 0; }
+    .bar label { color: var(--muted-foreground, #a1a1aa); }
+    .bar input[type="range"] { width: 100%; height: 1.75rem; margin: 0; accent-color: var(--primary, #a78bfa); cursor: pointer; }
+    .bar input[type="range"]:focus-visible { outline: 2px solid var(--primary, #a78bfa); outline-offset: 1px; border-radius: var(--radius-sm, 0.375rem); }
+    @media (pointer: coarse) { .bar input[type="range"] { height: 2.25rem; } }
+    .bars .note { padding: 0; font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); overflow-wrap: anywhere; }
+    .needs summary { cursor: pointer; padding: 0.25rem 0; color: var(--muted-foreground, #a1a1aa);
+      font-size: calc(0.6875rem * var(--tracker-panel-font-scale, 1)); font-weight: 600; }
+    .needs summary:focus-visible { outline: 2px solid var(--primary, #a78bfa); outline-offset: 1px; }
+    .needs-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.375rem 0.5rem; align-items: center; padding-top: 0.25rem;
+      font-size: calc(0.75rem * var(--tracker-panel-font-scale, 1)); }
+    .needs-body > .note, .needs-body > .wide { grid-column: 1 / -1; }
+    .needs-body .wide { display: flex; gap: 0.375rem; align-items: center; }
+    .needs-body .unit { display: flex; gap: 0.25rem; align-items: center; color: var(--muted-foreground, #a1a1aa); }
+    .needs-body input:not([type="checkbox"]), .needs-body select { min-width: 0; margin: 0; padding: 0.2rem 0.3rem; font: inherit; color: var(--foreground, #f4f4f5);
+      border: 1px solid color-mix(in oklab, var(--border, #3f3f46) 80%, transparent); border-radius: var(--radius-sm, 0.375rem);
+      background: color-mix(in oklab, var(--background, #09090b) 40%, transparent); }
+    .needs-body input[type="number"] { width: 4rem; }
+    .needs-body input[type="time"] { justify-self: start; }
+    .needs-body input[type="time"] { max-width: 100%; }
+    .needs-body input[type="text"], .needs-body select { width: 100%; }
+    @container (max-width: 17rem) {
+      .bar { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 0; }
+      .bar > span { grid-area: 1 / 2; }
+      .bar > button { grid-area: 1 / 3; }
+      .bar input[type="range"] { grid-area: 2 / 1 / 3 / 4; }
+      .needs-body { grid-template-columns: minmax(0, 1fr); gap: 0.125rem; }
+      .needs-body > label { margin-top: 0.25rem; }
+    }
+    .needs-body select option { background: var(--card, #27272a); color: var(--foreground, #f4f4f5); }
+    .needs-body input:focus-visible, .needs-body select:focus-visible { outline: 2px solid var(--primary, #a78bfa); outline-offset: 1px; }
   `;
+
+  // ── Sleep and food bars. This part is the same in Modern Persona Tracker and Modern Character Tracker. ──
+
+  const BARS = [
+    ["sleep", "Sleep", [["Rested", 76], ["Fine", 41], ["Tired", 21], ["Worn out", 6], ["Exhausted", 0]]],
+    ["food", "Food", [["Full", 81], ["Fine", 41], ["Hungry", 21], ["Very hungry", 6], ["Starving", 0]]],
+  ];
+  const HEARS = [
+    ["never", "Nothing, ever"],
+    ["bad", "Only when it's bad"],
+    ["shows", "When it starts to show"],
+  ];
+
+  /**
+   * The bars, what the model hears about them and the person's own settings. `bars` is the server's view; `on` holds
+   * the callbacks: bar(id, value), lock(id, locked), needs(needs), dirty(isDirty), toggle(open).
+   */
+  function barsSection({ bars, key, name, shared, head, open, on, iconButton }) {
+    const make = (tag, className, text) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    const wrap = make("div", "bars");
+    wrap.setAttribute("data-row", "rest");
+    wrap.append(head);
+    if (!bars) return wrap;
+    const idFor = (part) => `bars-${key.replace(/[^a-z0-9-]/giu, "-")}-${part}`;
+
+    for (const [id, label, stages] of BARS) {
+      const { value, stage, locked } = bars[id];
+      const line = make("div", "bar");
+      const title = make("label", "", label);
+      title.htmlFor = idFor(id);
+      const word = make("span", "", stage);
+      const range = make("input");
+      Object.assign(range, { type: "range", id: idFor(id), min: "0", max: "100", step: "1", value: String(value) });
+      range.setAttribute("data-live", `${key}:${id}`);
+      range.setAttribute("aria-label", `${name}: ${label.toLowerCase()}`);
+      range.setAttribute("aria-valuetext", `${stage}, ${value} of 100`);
+      range.addEventListener("input", () => {
+        const now = Number(range.value);
+        word.textContent = stages.find(([, from]) => now >= from)[0];
+        range.setAttribute("aria-valuetext", `${word.textContent}, ${now} of 100`);
+        on.dirty(true);
+      });
+      range.addEventListener("change", () => on.bar(id, Number(range.value)));
+      // Dragged and put back where it was: nothing is saved, so the panel may refresh again.
+      range.addEventListener("pointerup", () => setTimeout(() => Number(range.value) === value && on.dirty(false)));
+      const lock = iconButton(
+        locked ? ICONS.locked : ICONS.unlocked,
+        `${locked ? "Unlock" : "Lock"} ${label.toLowerCase()} for ${name}`,
+        locked ? "Locked: time and the story don't move this bar" : "Lock so time and the story stop moving this bar",
+        () => on.lock(id, !locked),
+        locked,
+      );
+      line.append(title, range, word, lock);
+      wrap.append(line);
+    }
+
+    const times = [bars.slept && `Slept ${bars.slept}`, bars.ate && `Ate ${bars.ate}`].filter(Boolean).join(" · ");
+    if (times) wrap.append(make("p", "note", times));
+    else if (!bars.clock) wrap.append(make("p", "note", "No story clock in this chat, so the bars move only when the story shows sleep or food, or when you drag them."));
+    const { needs } = bars;
+    wrap.append(make("p", "note", bars.heard ? `The model reads: ${name} is ${bars.heard}.` : needs.hears === "never" ? "The model never reads anything about this." : "The model reads nothing about this now."));
+    if (!shared) return wrap;
+
+    const details = make("details", "needs");
+    details.open = open;
+    details.addEventListener("toggle", () => on.toggle(details.open));
+    details.append(make("summary", "", "Sleep and food settings"));
+    const body = make("div", "needs-body");
+    const field = (part, text, control, unit) => {
+      const label = make("label", "", text);
+      label.htmlFor = control.id = idFor(part);
+      const holder = unit ? make("span", "unit") : control;
+      if (unit) holder.append(control, document.createTextNode(unit));
+      body.append(label, holder);
+    };
+    const save = (change) => on.needs({ ...needs, ...change });
+    const input = (part, props, live) => {
+      const control = Object.assign(make("input"), props);
+      if (live) control.setAttribute("data-live", `${key}:${part}`);
+      else control.addEventListener("input", () => on.dirty(true));
+      return control;
+    };
+    const hours = (part, min, max) => {
+      const control = input(part, { type: "number", min: String(min), max: String(max), step: "0.5", value: String(needs[part]) });
+      control.addEventListener("change", () => {
+        const next = Number(control.value);
+        if (control.value === "" || !Number.isFinite(next)) control.value = String(needs[part]);
+        else save({ [part]: Math.min(max, Math.max(min, next)) });
+      });
+      return control;
+    };
+    field("need-sleep", "Sleep needed", hours("sleep", 2, 14), "hours");
+    const bedtime = input("bedtime", { type: "time", value: needs.bedtime });
+    bedtime.addEventListener("change", () => bedtime.value && save({ bedtime: bedtime.value }));
+    field("bedtime", "Usual bedtime", bedtime);
+    field("need-meals", "Hungry after", hours("meals", 2, 24), "hours");
+    const shows = input("shows", { type: "text", value: needs.shows, maxLength: 120, placeholder: "goes quiet, denies it" });
+    shows.title = "Added to what the model reads when they are tired or hungry";
+    shows.addEventListener("change", () => save({ shows: shows.value }));
+    field("shows", "How it shows", shows);
+    const hears = make("select");
+    hears.setAttribute("data-live", `${key}:hears`);
+    for (const [value, text] of HEARS) hears.append(Object.assign(make("option", "", text), { value, selected: needs.hears === value }));
+    hears.addEventListener("change", () => save({ hears: hears.value }));
+    field("hears", "The model reads", hears);
+    const normal = make("label", "wide");
+    const box = input("offscreen", { type: "checkbox", checked: needs.offScreen }, true);
+    box.addEventListener("change", () => save({ offScreen: box.checked }));
+    normal.append(box, document.createTextNode("Eats and sleeps normally in time skips"));
+    normal.title = "Covers jumps of 4 story hours or more, unless the chat says otherwise, and time spent out of the scene";
+    body.append(normal, make("p", "note", shared));
+    details.append(body);
+    wrap.append(details);
+    return wrap;
+  }
 
   class ModernPersonaTrackerElement extends HTMLElement {
     static get observedAttributes() {
@@ -248,6 +403,9 @@
       this._persona = null;
       this._avatar = null;
       this._wardrobe = null;
+      this._bars = null;
+      this._barChange = null;
+      this._needsOpen = false;
       this._wardrobeOpen = false;
       this._settings = { followCardOutfit: true };
       this._pictures = new Map(); // item id -> data URL, or a pending promise
@@ -327,7 +485,7 @@
 
     editing() {
       const active = this.shadowRoot.activeElement;
-      return Boolean(active && ["TEXTAREA", "INPUT", "SELECT"].includes(active.tagName));
+      return Boolean(active && ["TEXTAREA", "INPUT", "SELECT"].includes(active.tagName) && !active.hasAttribute("data-live"));
     }
 
     async load({ quiet = false } = {}) {
@@ -346,9 +504,10 @@
         const persona = typeof body?.persona === "string" ? body.persona : null;
         const avatar = body?.avatar && typeof body.avatar.url === "string" ? body.avatar : null;
         const wardrobe = body?.wardrobe && typeof body.wardrobe === "object" ? body.wardrobe : null;
+        const bars = body?.bars && typeof body.bars === "object" ? body.bars : null;
         const changed =
-          JSON.stringify([next, persona, avatar, wardrobe]) !==
-            JSON.stringify([this._rows, this._persona, this._avatar, this._wardrobe]) || this._status !== "ready";
+          JSON.stringify([next, persona, avatar, wardrobe, bars]) !==
+            JSON.stringify([this._rows, this._persona, this._avatar, this._wardrobe, this._bars]) || this._status !== "ready";
         this._error = "";
         // Keep the same objects when nothing changed: the controls on screen edit them in place.
         if (!changed) return;
@@ -356,6 +515,7 @@
         this._persona = persona;
         this._avatar = avatar;
         this._wardrobe = wardrobe;
+        this._bars = bars;
         if (body?.settings && typeof body.settings === "object") this._settings = body.settings;
         this._status = "ready";
         this.render();
@@ -381,6 +541,55 @@
 
     saveWardrobe() {
       return this.send("wardrobe", "PUT", () => ({ wardrobe: this._wardrobe }), "Could not save the wardrobe");
+    }
+
+    /** Changes made while a save is on its way add up and go in one request. */
+    changeBars(change) {
+      this._barChange = { ...this._barChange, ...change, locks: { ...this._barChange?.locks, ...change.locks } };
+      return this.send("bars", "PUT", () => {
+        const pending = this._barChange ?? {};
+        this._barChange = null;
+        return pending;
+      }, "Could not change the bars");
+    }
+
+    saveNeeds(needs) {
+      if (this._bars) this._bars = { ...this._bars, needs };
+      return this.send("needs", "PUT", () => ({ needs: this._bars?.needs ?? needs }), "Could not save the sleep and food settings");
+    }
+
+    renderBars(row) {
+      const head = document.createElement("div");
+      head.className = "outfit-head";
+      const title = document.createElement("span");
+      title.className = "label";
+      title.textContent = row.label;
+      head.append(
+        title,
+        this.iconButton(ICONS.remove, `Turn off ${row.label}`, "Turn this row off. The bars stop and the model stops reading about them. Turn it back on below.", () => {
+          row.off = true;
+          this._bars = null;
+          this._dirty = true;
+          this.render();
+          void this.save();
+        }),
+      );
+      return barsSection({
+        bars: this._bars,
+        key: "persona",
+        name: this._persona || "Your persona",
+        shared: this._persona ? "These settings are shared by every chat with this persona." : "",
+        head,
+        open: this._needsOpen,
+        iconButton: this.iconButton.bind(this),
+        on: {
+          bar: (id, value) => void this.changeBars({ [id]: value }),
+          lock: (id, locked) => void this.changeBars({ locks: { [id]: locked } }),
+          needs: (needs) => void this.saveNeeds(needs),
+          dirty: (dirty) => (this._dirty = dirty),
+          toggle: (open) => (this._needsOpen = open),
+        },
+      });
     }
 
     saveSettings() {
@@ -467,6 +676,7 @@
           if (!this.editing()) {
             this._rows = Array.isArray(body?.rows) ? body.rows : this._rows;
             if (body && "wardrobe" in body) this._wardrobe = body.wardrobe;
+            if (body && "bars" in body) this._bars = body.bars;
           }
           // The poll still waits while a field has focus, so it can't overwrite typing.
           this._dirty = false;
@@ -490,8 +700,11 @@
 
     render() {
       const restoreScroll = keepScroll(this);
+      // Sliders and switches save at once, so the panel is redrawn under them: keep the keyboard where it was.
+      const live = this.shadowRoot.activeElement?.getAttribute("data-live");
       try {
         this.renderNow();
+        if (live) this.shadowRoot.querySelector(`[data-live="${CSS.escape(live)}"]`)?.focus({ preventScroll: true });
       } finally {
         restoreScroll();
       }
@@ -533,7 +746,7 @@
       if (this._rows.length === 0) {
         body.append(this.note("Nothing tracked yet. Rows appear once the story establishes them, or add your own."));
       }
-      for (const row of this._rows) if (!row.off) body.append(row.id === "outfit" ? this.renderOutfit(row) : this.renderRow(row));
+      for (const row of this._rows) if (!row.off) body.append(row.id === "outfit" ? this.renderOutfit(row) : row.id === "rest" ? this.renderBars(row) : this.renderRow(row));
 
       const add = document.createElement("button");
       add.type = "button";

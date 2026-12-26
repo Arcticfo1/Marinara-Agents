@@ -1,11 +1,14 @@
+import { barsText, barsView, calendarClock, carryBars, heard, normalizeNeeds, setBars, settleBars, startBars, worldClock } from "./bars.mjs";
 import {
   BASE_ANCHOR,
+  NEEDS_DOCUMENT_KIND,
   PACKAGE_ID,
   PersonaStateError,
   STATE_DOCUMENT_KIND,
   STATE_SCHEMA_VERSION,
   WARDROBE_DOCUMENT_KIND,
   agentContext,
+  anchorKey,
   applyAgentUpdates,
   cardItemFields,
   cardPickOf,
@@ -19,11 +22,13 @@ import {
   normalizeWardrobe,
   promptBlock,
   resolveRows,
+  restOf,
   seedPreviousOutfit,
   syncCardWardrobe,
   settleOutfit,
   settleRows,
   wearInRows,
+  withBars,
   withChoices,
   withAgentRows,
   writeRows,
@@ -96,6 +101,7 @@ function assertActivationContext(context) {
 }
 
 const documentId = (chatId) => `${PACKAGE_ID}:chat:${chatId}`;
+const needsDocumentId = (personaId) => `${PACKAGE_ID}:needs:${personaId}`;
 const wardrobeDocumentId = (personaId) => `${PACKAGE_ID}:wardrobe:${personaId}`;
 
 function requireChatId(value) {
@@ -184,6 +190,44 @@ function createRepository(runtime) {
       wardrobe,
       revision,
     );
+
+  /** How the persona sleeps and eats, shared by every chat with them. By default the model hears only when it's bad. */
+  async function readNeeds(personaId) {
+    const none = normalizeNeeds(null, { hears: "bad" });
+    if (typeof personaId !== "string" || !personaId) return { needs: none, revision: null };
+    const stored = await readKind(needsDocumentId(personaId), NEEDS_DOCUMENT_KIND, null);
+    return { needs: normalizeNeeds(stored.data, { hears: "bad" }), revision: stored.revision };
+  }
+
+  async function readForeign(packageId, id) {
+    try {
+      return (await documents.getById(packageId, id))?.data ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The story clock now, and as it stood before the newest reply: Modern Calendar's first, then World State's. Null when
+   * the chat has neither.
+   */
+  async function storyClocks(chat, messages) {
+    const scope = typeof chat.groupId === "string" && chat.groupId ? `group:${chat.groupId}` : `chat:${chat.id}`;
+    const [calendar, states] = await Promise.all([
+      readForeign("modern-calendar", `modern-calendar:${scope}`),
+      typeof persistence.listGameStates === "function" ? persistence.listGameStates(chat.id).catch(() => []) : [],
+    ]);
+    const read = (upTo) => calendarClock(calendar, chat.id, upTo) ?? worldClock(states, upTo);
+    const newest = messages.findLastIndex((message) => message?.role === "assistant");
+    return { now: read(messages), before: newest === -1 ? read(messages) : read(messages.slice(0, newest)) };
+  }
+
+  /** How many replies on the visible path came after the one these rows were saved on. */
+  function repliesSince(anchor, messages) {
+    const replies = messages.filter((message) => message?.role === "assistant");
+    const at = replies.findIndex((message) => anchorKey(message.id, message.activeSwipeIndex) === anchor);
+    return replies.length - 1 - at;
+  }
 
   const host = cardWardrobeHost(runtime);
   const syncing = new Map();
@@ -290,19 +334,45 @@ function createRepository(runtime) {
     const chat = await persistence.getChat(validChatId);
     if (!chat) throw new PersonaStateError("Chat not found.", { code: "chat_not_found", statusCode: 404 });
     const [messages, stored] = await Promise.all([persistence.listMessages(validChatId), readDocument(validChatId)]);
-    const resolved = resolveRows(stored.data, messages);
-    return { chat, messages, stored, resolved, anchor: currentAnchor(messages), settings: normalizeSettings(stored.data?.settings) };
+    const saved = resolveRows(stored.data, messages);
+    const [clocks, { needs }] = await Promise.all([storyClocks(chat, messages), readNeeds(chat.personaId)]);
+    const anchor = currentAnchor(messages);
+    const snap = { chat, messages, stored, resolved: saved, anchor, clocks, needs, settings: normalizeSettings(stored.data?.settings) };
+    // Rows from an earlier reply: the bars move on to this one.
+    const replies = saved.anchor === anchor || saved.anchor === null ? 0 : repliesSince(saved.anchor, messages);
+    return { ...snap, resolved: { ...saved, rows: barRows(saved.rows, snap, replies) } };
+  }
+
+  /** Rows with their sleep and food bars for the current reply. */
+  function barRows(rows, { clocks, needs }, replies = 0) {
+    return withBars(
+      rows,
+      (bars) => {
+        if (!bars) return startBars(clocks.before ?? clocks.now, needs);
+        return replies > 0 ? carryBars(bars, clocks.before, needs, { replies }) : bars;
+      },
+      (bars) => barsText(settleBars(bars, clocks.now, needs)),
+    );
+  }
+
+  /** The bars as they stand now, or null when the row is off. */
+  function barsNow(rows, { clocks, needs }) {
+    const bars = restOf(rows)?.bars;
+    return bars ? settleBars(bars, clocks.now, needs) : null;
   }
 
   async function panel(chatId) {
-    const { chat, resolved, anchor, settings } = await snapshot(chatId);
+    const snap = await snapshot(chatId);
+    const { chat, resolved, anchor, settings } = snap;
+    const bars = barsNow(resolved.rows, snap);
     const [{ name, avatar }, wardrobe] = await Promise.all([personaInfo(chat.personaId), viewWardrobe(chat.personaId, chat.id)]);
     return {
       chatId,
       anchor,
       settings,
       cardWardrobes: Boolean(host),
-      rows: withAgentRows(resolved.rows),
+      rows: withAgentRows(resolved.rows).map(({ bars: _stored, ...row }) => row),
+      bars: bars && barsView(bars, snap.needs),
       inherited: resolved.anchor !== null && resolved.anchor !== anchor,
       persona: name,
       avatar,
@@ -482,21 +552,58 @@ function createRepository(runtime) {
     const validChatId = requireChatId(chatId);
     const rows = normalizeRows(input?.rows);
     return persistence.withChatLock(validChatId, async () => {
-      const { messages, stored, anchor, resolved } = await snapshot(validChatId);
+      const snap = await snapshot(validChatId);
+      const { messages, stored, anchor, resolved } = snap;
+      // The bars have their own route: rows sent by a panel can't put older ones back.
+      const kept = rows.map((row) => (row.id === "rest" && !row.off ? { ...row, bars: restOf(resolved.rows)?.bars ?? null } : row));
+      await saveDocument(validChatId, writeRows(stored.data, anchor, barRows(kept, snap), messages, undefined, { worn: resolved.worn, form: resolved.form }), stored.revision);
+      return panel(validChatId);
+    });
+  }
+
+  /** Set or lock a bar from the panel, on the current reply. */
+  async function changeBars(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    return persistence.withChatLock(validChatId, async () => {
+      const snap = await snapshot(validChatId);
+      const { messages, stored, anchor, resolved, clocks, needs } = snap;
+      const bars = restOf(resolved.rows)?.bars;
+      if (!bars) throw new PersonaStateError("Sleep & food is turned off in this chat.", { code: "bars_off" });
+      const next = setBars(bars, input, clocks.now, needs);
+      const rows = barRows(resolved.rows.map((row) => (row.id === "rest" ? { ...row, bars: next } : row)), snap);
       await saveDocument(validChatId, writeRows(stored.data, anchor, rows, messages, undefined, { worn: resolved.worn, form: resolved.form }), stored.revision);
       return panel(validChatId);
     });
   }
 
+  /** Change how the persona sleeps and eats. It is shared by every chat with them. */
+  async function replaceNeeds(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const chat = await persistence.getChat(validChatId);
+    if (!chat) throw new PersonaStateError("Chat not found.", { code: "chat_not_found", statusCode: 404 });
+    if (typeof chat.personaId !== "string" || !chat.personaId) {
+      throw new PersonaStateError("This chat has no persona, so there is nowhere to save these settings.", { code: "no_persona" });
+    }
+    const { revision } = await readNeeds(chat.personaId);
+    await saveKind(
+      { id: needsDocumentId(chat.personaId), kind: NEEDS_DOCUMENT_KIND, name: chat.personaId, description: "Modern Persona Tracker sleep and food settings for one persona" },
+      normalizeNeeds(input?.needs, { hears: "bad" }),
+      revision,
+    );
+    return panel(validChatId);
+  }
+
   /** Apply an agent result on top of the rows the reply inherited. */
   async function applyAgentResult(chatId, updates) {
     const outcome = await persistence.withChatLock(chatId, async () => {
-      const { chat, messages, stored, resolved, anchor, settings } = await snapshot(chatId);
+      const snap = await snapshot(chatId);
+      const { chat, messages, stored, resolved, anchor, settings } = snap;
       const wardrobe = await viewWardrobe(chat.personaId, chat.id);
       const applied = applyAgentUpdates(resolved.rows, updates, wardrobe);
       // The card's worn outfit, kept as one line until it is sorted into slots.
-      const rows = seedPreviousOutfit(applied.rows, wardrobe?.wornText);
-      const changed = applied.changed + (rows === applied.rows ? 0 : 1);
+      const seeded = seedPreviousOutfit(applied.rows, wardrobe?.wornText);
+      const rows = barRows(seeded, snap);
+      const changed = applied.changed + (seeded === applied.rows ? 0 : 1);
       const worn = applied.wore?.cardItemId || resolved.worn;
       // The card's form in this chat is what the reply starts from, a change made by hand in Chat Settings included.
       const onCard = wardrobe?.forms?.length && wardrobe.formId !== undefined ? wardrobe.formId : resolved.form;
@@ -535,7 +642,13 @@ function createRepository(runtime) {
     });
   }
 
-  return { snapshot, settleTyped, panel, replaceRows, replaceWardrobe, replaceSettings, wear, changeForm, readWardrobe, viewWardrobe, applyAgentResult, personaName, picture, followSwipes };
+  /** What the main model hears about the persona's sleep and food now; "" most of the time. */
+  function heardNow(snap) {
+    const bars = barsNow(snap.resolved.rows, snap);
+    return bars ? heard(bars, snap.needs) : "";
+  }
+
+  return { snapshot, settleTyped, heardNow, changeBars, replaceNeeds, panel, replaceRows, replaceWardrobe, replaceSettings, wear, changeForm, readWardrobe, viewWardrobe, applyAgentResult, personaName, picture, followSwipes };
 }
 
 function consumedResult(result, diagnostics) {
@@ -587,7 +700,7 @@ function createPromptContributor(repository) {
     await repository.followSwipes(snap).catch(() => {});
     if (resolved.rows.length === 0) return null;
     const name = await repository.personaName(request.personaId || chat.personaId);
-    return promptBlock(resolved.rows, { personaName: name, wrapFormat: request.wrapFormat });
+    return promptBlock(resolved.rows, { personaName: name, wrapFormat: request.wrapFormat, rest: repository.heardNow(snap) });
   };
 }
 
@@ -623,6 +736,20 @@ export async function activate(context) {
               return reply.send(await repository.replaceRows(request?.params?.chatId, request?.body));
             } catch (error) {
               return sendFailure(context, reply, "row update", error);
+            }
+          });
+          routes.put("/chats/:chatId/bars", async (request, reply) => {
+            try {
+              return reply.send(await repository.changeBars(request?.params?.chatId, request?.body));
+            } catch (error) {
+              return sendFailure(context, reply, "bar change", error);
+            }
+          });
+          routes.put("/chats/:chatId/needs", async (request, reply) => {
+            try {
+              return reply.send(await repository.replaceNeeds(request?.params?.chatId, request?.body));
+            } catch (error) {
+              return sendFailure(context, reply, "sleep and food settings", error);
             }
           });
           routes.put("/chats/:chatId/wardrobe", async (request, reply) => {

@@ -1,12 +1,15 @@
+import { barsText, barsView, calendarClock, carryBars, heard, normalizeNeeds, setBars, settleBars, startBars, worldClock } from "./bars.mjs";
 import {
   BASE_ANCHOR,
   CharacterStateError,
   MEMORY_DOCUMENT_KIND,
+  NEEDS_DOCUMENT_KIND,
   PACKAGE_ID,
   STATE_DOCUMENT_KIND,
   STATE_SCHEMA_VERSION,
   WARDROBE_DOCUMENT_KIND,
   agentContext,
+  anchorKey,
   applyAgentResult,
   buildRoster,
   cardExcerpt,
@@ -31,11 +34,13 @@ import {
   offRowsFor,
   promptBlock,
   resolveState,
+  restOf,
   safePath,
   syncCardWardrobe,
   settleOutfit,
   settleRows,
   wearInRows,
+  withBars,
   withChoices,
   withAgentRows,
   writeState,
@@ -117,6 +122,7 @@ function requireChatId(value) {
 }
 
 const documentId = (chatId) => `${PACKAGE_ID}:chat:${chatId}`;
+const needsDocumentId = (characterId) => `${PACKAGE_ID}:needs:${characterId}`;
 const wardrobeDocumentId = (characterId) => `${PACKAGE_ID}:wardrobe:${characterId}`;
 const memoryDocumentId = (scope) => `${PACKAGE_ID}:memory:${scope}`;
 const chatCards = (chat) => (Array.isArray(chat?.characterIds) ? chat.characterIds.filter((id) => typeof id === "string" && id) : []);
@@ -186,6 +192,64 @@ function createRepository(runtime) {
       wardrobe,
       revision,
     );
+
+  /** How a character sleeps and eats, shared by every chat with the card. */
+  async function readNeeds(characterId) {
+    const stored = await readKind(needsDocumentId(characterId), NEEDS_DOCUMENT_KIND, null);
+    return { needs: normalizeNeeds(stored.data), revision: stored.revision };
+  }
+
+  async function readForeign(packageId, id) {
+    try {
+      return (await documents.getById(packageId, id))?.data ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The story clock now, and as it stood before the newest reply: Modern Calendar's first, then World State's. Null when
+   * the chat has neither.
+   */
+  async function storyClocks(chat, messages) {
+    const scope = typeof chat.groupId === "string" && chat.groupId ? `group:${chat.groupId}` : `chat:${chat.id}`;
+    const [calendar, states] = await Promise.all([
+      readForeign("modern-calendar", `modern-calendar:${scope}`),
+      typeof persistence.listGameStates === "function" ? persistence.listGameStates(chat.id).catch(() => []) : [],
+    ]);
+    const read = (upTo) => calendarClock(calendar, chat.id, upTo) ?? worldClock(states, upTo);
+    const newest = messages.findLastIndex((message) => message?.role === "assistant");
+    return { now: read(messages), before: newest === -1 ? read(messages) : read(messages.slice(0, newest)) };
+  }
+
+  /** How many replies on the visible path came after the one these rows were saved on. */
+  function repliesSince(anchor, messages) {
+    const replies = messages.filter((message) => message?.role === "assistant");
+    const at = replies.findIndex((message) => anchorKey(message.id, message.activeSwipeIndex) === anchor);
+    return replies.length - 1 - at;
+  }
+
+  /** Rows with a card character's sleep and food bars for the current reply. NPCs, and a row turned off, have none. */
+  function barRows(rows, characterId, { clocks, needs, settings }, { replies = 0, away = false } = {}) {
+    const own = needs.get(characterId);
+    if (!own || offRowsFor(settings, "card").has("rest")) return rows;
+    return withBars(
+      rows,
+      (bars) => {
+        if (!bars) return startBars(clocks.before ?? clocks.now, own);
+        return replies > 0 ? carryBars(bars, clocks.before, own, { replies, away }) : bars;
+      },
+      (bars) => barsText(settleBars(bars, clocks.now, own)),
+    );
+  }
+
+  const personBars = (person, snap) => (person.kind === "card" ? { ...person, rows: barRows(person.rows, person.characterId, snap) } : person);
+
+  /** A card character's bars as they stand now, or null when they have none. */
+  function barsNow(rows, characterId, { clocks, needs, settings }) {
+    const bars = restOf(rows)?.bars;
+    return bars && needs.has(characterId) && !offRowsFor(settings, "card").has("rest") ? settleBars(bars, clocks.now, needs.get(characterId)) : null;
+  }
 
   const host = cardWardrobeHost(runtime);
   const syncing = new Map();
@@ -362,7 +426,14 @@ function createRepository(runtime) {
       runtime.logger?.warn?.(error, "Modern Character Tracker state for %s is invalid", validChatId);
       resolved = { anchor: null, people: [] };
     }
-    return { chat, messages, stored, resolved, anchor: currentAnchor(messages), settings: normalizeSettings(stored.data?.settings) };
+    const cards = chatCards(chat);
+    const [clocks, needs] = await Promise.all([storyClocks(chat, messages), Promise.all(cards.map(async (id) => [id, (await readNeeds(id)).needs]))]);
+    const anchor = currentAnchor(messages);
+    const snap = { chat, messages, stored, resolved, anchor, clocks, needs: new Map(needs), settings: normalizeSettings(stored.data?.settings) };
+    // People from an earlier reply: their bars move on to this one.
+    const replies = resolved.anchor === anchor || resolved.anchor === null ? 0 : repliesSince(resolved.anchor, messages);
+    const people = resolved.people.map((person) => (person.kind === "card" ? { ...person, rows: barRows(person.rows, person.characterId, snap, { replies, away: !person.here }) } : person));
+    return { ...snap, resolved: { ...resolved, people } };
   }
 
   /**
@@ -401,7 +472,7 @@ function createRepository(runtime) {
     const [info, { memory }, wardrobes] = await Promise.all([characterInfo(ids), readMemory(snap.chat), readWardrobes(ids, snap.chat.id)]);
     const cards = ids.map((id) => ({ id, name: contextNames.get(id) || info.get(id)?.name }));
     const native = Array.isArray(context?.gameState?.presentCharacters) ? context.gameState.presentCharacters : [];
-    const roster = buildRoster({ people: snap.resolved.people, cards, native, memory });
+    const roster = buildRoster({ people: snap.resolved.people, cards, native, memory }).map((entry) => personBars(entry, snap));
     const cardText = new Map(ids.map((id) => [id, info.get(id)?.excerpt || ""]));
     return { roster, memory, wardrobes, cardText };
   }
@@ -417,6 +488,7 @@ function createRepository(runtime) {
       const snap = await snapshot(chatId);
       const turn = await agentTurn(snap, context);
       const applied = applyAgentResult(turn.roster, result, { settings: snap.settings, wardrobes: turn.wardrobes });
+      applied.people = applied.people.map((person) => personBars(person, snap));
       const before = JSON.stringify(snap.resolved.people);
       if (JSON.stringify(applied.people) !== before || snap.resolved.anchor !== snap.anchor) {
         // Saving on the new reply even without changes pins this swipe to the people it was written with.
@@ -461,6 +533,8 @@ function createRepository(runtime) {
     const people = [];
     for (const id of ids) {
       const person = saved.get(cardKey(id));
+      const rows = barRows(person?.rows ?? [], id, snap);
+      const bars = barsNow(rows, id, snap);
       people.push({
         key: cardKey(id),
         kind: "card",
@@ -468,7 +542,8 @@ function createRepository(runtime) {
         name: info.get(id)?.name || person?.name || "Character",
         here: present.keys.has(cardKey(id)),
         avatar: info.get(id)?.avatar ?? null,
-        rows: withAgentRows(person?.rows ?? [], offRowsFor(snap.settings, "card")),
+        rows: withAgentRows(rows, offRowsFor(snap.settings, "card")).map(({ bars: _stored, ...row }) => row),
+        bars: bars && barsView(bars, snap.needs.get(id)),
         wardrobe: wardrobes.get(id) ?? emptyWardrobe(),
       });
     }
@@ -498,6 +573,52 @@ function createRepository(runtime) {
     };
   }
 
+  /** The bars have their own route: rows sent by a panel can't put older ones back. */
+  function keepBars(rows, stored) {
+    const rest = restOf(stored);
+    return [...rows.filter((row) => row.id !== "rest"), ...(rest?.bars ? [rest] : [])];
+  }
+
+  /** The card character a panel change is for, checked against the chat. */
+  async function cardOf(chatId, input) {
+    const validChatId = requireChatId(chatId);
+    const chat = await persistence.getChat(validChatId);
+    if (!chat) throw new CharacterStateError("Chat not found.", { code: "chat_not_found", statusCode: 404 });
+    const characterId = typeof input?.key === "string" && input.key.startsWith("char:") ? input.key.slice(5) : "";
+    if (!chatCards(chat).includes(characterId)) throw new CharacterStateError("That character isn't in this chat.", { code: "not_in_chat", statusCode: 404 });
+    return { validChatId, characterId };
+  }
+
+  /** Set or lock a card character's bar from the panel, on the current reply. */
+  async function changeBars(chatId, input) {
+    const { validChatId, characterId } = await cardOf(chatId, input);
+    await persistence.withChatLock(validChatId, async () => {
+      const snap = await snapshot(validChatId);
+      const key = cardKey(characterId);
+      const existing = snap.resolved.people.find((person) => person.key === key);
+      const person = personBars(existing ?? normalizePerson({ key, name: typeof input?.name === "string" ? input.name : "", here: true, rows: [] }), snap);
+      const bars = restOf(person.rows)?.bars;
+      if (!bars || !barsNow(person.rows, characterId, snap)) throw new CharacterStateError("Sleep & food is turned off in this chat.", { code: "bars_off" });
+      const next = setBars(bars, input, snap.clocks.now, snap.needs.get(characterId));
+      const changed = personBars({ ...person, rows: person.rows.map((row) => (row.id === "rest" ? { ...row, bars: next } : row)) }, snap);
+      const people = existing ? snap.resolved.people.map((entry) => (entry.key === key ? changed : entry)) : [...snap.resolved.people, changed];
+      await saveDocument(validChatId, writeState(snap.stored.data, snap.anchor, people, snap.messages), snap.stored.revision);
+    });
+    return panel(validChatId);
+  }
+
+  /** Change how a card character sleeps and eats. It is shared by every chat with that card. */
+  async function replaceNeeds(chatId, input) {
+    const { validChatId, characterId } = await cardOf(chatId, input);
+    const { revision } = await readNeeds(characterId);
+    await saveKind(
+      { id: needsDocumentId(characterId), kind: NEEDS_DOCUMENT_KIND, name: characterId, description: "Modern Character Tracker sleep and food settings for one character" },
+      normalizeNeeds(input?.needs),
+      revision,
+    );
+    return panel(validChatId);
+  }
+
   /** Change one person's rows on the current reply, or take an NPC out of this chat. */
   async function replacePerson(chatId, input) {
     const validChatId = requireChatId(chatId);
@@ -517,9 +638,9 @@ function createRepository(runtime) {
         if (key.startsWith("char:")) throw new CharacterStateError("Card characters can't be removed from their chat here.", { code: "not_removable" });
         people = people.filter((person) => person.key !== key);
       } else if (existing) {
-        people = people.map((person) => (person.key === key ? normalizePerson({ ...person, rows }) : person));
+        people = people.map((person) => (person.key === key ? personBars(normalizePerson({ ...person, rows: keepBars(rows, person.rows) }), snap) : person));
       } else if (key.startsWith("char:")) {
-        people = [...people, normalizePerson({ key, name: typeof input?.name === "string" ? input.name : "", here: true, rows })];
+        people = [...people, personBars(normalizePerson({ key, name: typeof input?.name === "string" ? input.name : "", here: true, rows: keepBars(rows, []) }), snap)];
       } else throw new CharacterStateError("That character is no longer tracked here.", { code: "not_found", statusCode: 404 });
       await saveDocument(validChatId, writeState(snap.stored.data, snap.anchor, people, snap.messages), snap.stored.revision);
     });
@@ -749,8 +870,14 @@ function createRepository(runtime) {
     const [{ memory }, present] = await Promise.all([readMemory(snap.chat), presence(snap.chat, snap.messages, people)]);
     const texts = [newestOf(snap.messages, "user")?.content, newestOf(snap.messages, "assistant")?.content];
     const mentioned = mentionedPeople(memory, texts, present.keys);
+    const rest = new Map();
+    for (const person of people) {
+      const bars = person.kind === "card" ? barsNow(person.rows, person.characterId, snap) : null;
+      if (bars) rest.set(person.key, heard(bars, snap.needs.get(person.characterId)));
+    }
     return promptBlock({
       people,
+      rest,
       present: present.keys,
       memory,
       mentioned,
@@ -761,7 +888,7 @@ function createRepository(runtime) {
     });
   }
 
-  return { snapshot, panel, prepareAgent, applyAgent, replacePerson, replaceSettings, replaceWardrobe, wear, changeForm, updateMemory, promptFor, picture, followSwipes };
+  return { snapshot, panel, prepareAgent, applyAgent, replacePerson, changeBars, replaceNeeds, replaceSettings, replaceWardrobe, wear, changeForm, updateMemory, promptFor, picture, followSwipes };
 }
 
 function consumedResult(result, diagnostics) {
@@ -834,6 +961,8 @@ export async function activate(context) {
           routes.get("/chats/:chatId/state", route("read", (chatId) => repository.panel(chatId)));
           routes.put("/chats/:chatId/person", route("row update", repository.replacePerson));
           routes.put("/chats/:chatId/settings", route("settings update", repository.replaceSettings));
+          routes.put("/chats/:chatId/bars", route("bar change", repository.changeBars));
+          routes.put("/chats/:chatId/needs", route("sleep and food settings", repository.replaceNeeds));
           routes.put("/chats/:chatId/wardrobe", route("wardrobe update", repository.replaceWardrobe));
           routes.post("/chats/:chatId/wear", route("outfit change", repository.wear));
           routes.post("/chats/:chatId/form", route("form change", repository.changeForm));
